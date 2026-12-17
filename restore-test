@@ -41,9 +41,11 @@ except Exception as e:
     sys.exit(f"data/huntlog.db in the restored copy isn't a usable huntlog database ({type(e).__name__})")
 PYEOF
 
-chmod -R a+rwX "$dir/data"
+uid_gid="$(stat -c '%u:%g' "$dir/data" 2>/dev/null || echo '1000:1000')"
+chmod -R a+rwX "$dir/data" 2>/dev/null || true
 session_key="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-docker run -d --name "$name" --network none --read-only --tmpfs /tmp --cap-drop ALL \
+docker run -d --name "$name" --user "$uid_gid" --network none --read-only \
+    --tmpfs "/tmp:uid=${uid_gid%%:*},gid=${uid_gid##*:}" --cap-drop ALL \
     --security-opt no-new-privileges:true \
     -e "SESSION_KEY=${session_key}" \
     -v "$dir/data:/data" -v "$dir/config:/config:ro" "$img" serve >/dev/null

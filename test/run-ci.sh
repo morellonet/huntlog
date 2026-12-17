@@ -17,8 +17,8 @@ PW_NAME="huntlog-e2e-pw-$$"
 
 cleanup() {
     docker rm -f "$PW_NAME" "$APP_NAME" >/dev/null 2>&1 || true
-    docker run --rm -v "${TEST_DIR}:/w" alpine:3 sh -c 'rm -rf \
-        /w/profile-* /w/dom /w/shots /w/node_modules /w/package*.json /w/proxy.log /w/results-*.json' >/dev/null 2>&1 || true
+    docker run --rm -v "${TEST_DIR}:/w" -v "${SCRATCH}:/s" alpine:3 sh -c 'rm -rf \
+        /w/profile-* /w/dom /w/shots /w/node_modules /w/package*.json /w/proxy.log /w/results-*.json /s/data /s/config' >/dev/null 2>&1 || true
     rm -rf "$SCRATCH"
 }
 trap cleanup EXIT
@@ -28,8 +28,11 @@ printf 'testrw rw-pass-123 rw\ntestro ro-pass-123 ro\nanonymous - ro\n' > "$SCRA
 chmod -R a+rwX "$SCRATCH/data" "$SCRATCH/config"
 SESSION_KEY="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 
+HOST_UID="$(id -u)"
+HOST_GID="$(id -g)"
+
 echo "==> Seeding scratch database for $IMAGE"
-docker run --rm --user 1000:1000 \
+docker run --rm --user "${HOST_UID}:${HOST_GID}" \
     -e "SESSION_KEY=${SESSION_KEY}" \
     -e BASE_URL=http://127.0.0.1:9292 \
     -e TZ=UTC \
@@ -40,7 +43,7 @@ docker run --rm --user 1000:1000 \
     "$IMAGE" seed --years 1 --no-weather
 
 echo "==> Starting scratch app container ($APP_NAME)"
-docker run -d --name "$APP_NAME" --user 1000:1000 \
+docker run -d --name "$APP_NAME" --user "${HOST_UID}:${HOST_GID}" \
     -e "SESSION_KEY=${SESSION_KEY}" \
     -e BASE_URL=http://127.0.0.1:9292 \
     -e TZ=UTC \
@@ -50,7 +53,7 @@ docker run -d --name "$APP_NAME" --user 1000:1000 \
     -e TRUSTED_PROXIES=127.0.0.0/8 \
     -p 127.0.0.1:9191:8080 \
     -v "$SCRATCH/data:/data" -v "$SCRATCH/config:/config:ro" \
-    --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+    --read-only --tmpfs "/tmp:uid=${HOST_UID},gid=${HOST_GID}" --cap-drop ALL --security-opt no-new-privileges:true \
     "$IMAGE" serve >/dev/null
 
 ok=0
