@@ -20,6 +20,7 @@ Hunt Log compiles into a single static Go binary with an embedded progressive we
 - **onX Maps waypoint sync:** Import GPX, KML, or KMZ exports from onX with a full add/update/rename/move/remove preview, automatic stand matching within 150 m (one-tap offer up to 800 m), and stand scorecards + wind effectiveness tables.
 - **Shot & recovery tracking:** Map pins for shooting position, hit, last blood, and recovery location, plus **Not recovered** tracking and exclusions from harvest tallies.
 - **No-harvest sits & sightings:** Log hunt windows, animals seen (not shot), and reasons passed; view Stand scorecards and **All sits & movement** in Stats.
+- **One-tap hunt sharing:** Logged-in users can share formatted emoji summaries (hunter, stand, date/time window, harvest/outcome details, sightings, weather & moon phase, and direct link) via the native mobile share sheet or a desktop preview dialog with one-click clipboard copy.
 - **RBAC, OAuth & privacy redaction:** File-backed `config/users.txt` (`rw` / `ro`, hot-reloaded in ~2 s) with optional Google Sign-In, Sign in with Apple, and an optional `anonymous` guest mode that redacts photos, measurements, coordinates, maps, stand names, authors, and no-harvest sits.
 
 ---

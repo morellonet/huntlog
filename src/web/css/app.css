@@ -269,13 +269,21 @@ table.log a { text-decoration: none; }
 @media (min-width: 760px) {
   .sheet { left: auto; top: 0; width: 420px; max-height: none; border-radius: 0; }
 }
-.sheet header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; position: sticky; top: -16px; background: var(--bg); padding: 4px 0; z-index: 1; }
+.sheet header, .sheet .sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; position: sticky; top: -16px; background: var(--bg); padding: 4px 0; z-index: 1; }
 .sheet fieldset { border: 0; padding: 0; margin: 0 0 16px; }
 .sheet legend { font-weight: 600; font-size: .8125rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 6px; }
 .sheet .chips { flex-wrap: wrap; overflow: visible; }
 .range { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; }
-.sheet footer { display: flex; gap: 8px; position: sticky; bottom: calc(-16px - env(safe-area-inset-bottom)); background: var(--bg); padding: 10px 0; }
-.sheet footer .btn { flex: 1; }
+.sheet footer, .sheet .sheet-foot { display: flex; gap: 8px; position: sticky; bottom: calc(-16px - env(safe-area-inset-bottom)); background: var(--bg); padding: 10px 0; }
+.sheet footer .btn, .sheet .sheet-foot .btn { flex: 1; }
+.sharesheet .hint { margin: 0 0 10px; }
+.sharesheet .share-preview {
+  width: 100%; min-height: 210px; resize: vertical; font: inherit; font-size: .9375rem; line-height: 1.5;
+  padding: 12px; border: 1px solid var(--line-strong); border-radius: 10px;
+  background: var(--surface); color: var(--text);
+}
+.sharesheet .share-preview:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.sharesheet .sheet-foot { margin-top: 10px; flex-wrap: wrap; }
 
 /* --- forms ---------------------------------------------------------------- */
 .form { display: grid; gap: 16px; }
