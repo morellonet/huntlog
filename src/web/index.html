@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{TITLE}}</title>
+<meta name="description" content="{{TW_DESC}}">
+<link rel="canonical" href="{{BASE}}/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{{SITE_NAME}}">
+<meta property="og:url" content="{{BASE}}/">
+<meta property="og:title" content="{{OG_TITLE}}">
+<meta property="og:description" content="{{OG_DESC}}">
+<meta property="og:image" content="{{BASE}}{{S}}/assets/social/og-image.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{{OG_ALT}}">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{OG_TITLE}}">
+<meta name="twitter:description" content="{{TW_DESC}}">
+<meta name="twitter:image" content="{{BASE}}{{S}}/assets/social/og-image.png">
+<meta name="twitter:image:alt" content="{{OG_ALT}}">
+<meta name="theme-color" content="#1F3D2C">
+<meta name="color-scheme" content="light dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Hunt Log">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" sizes="32x32" href="{{S}}/assets/icons/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="{{S}}/assets/icons/favicon-16.png">
+<link rel="apple-touch-icon" href="{{S}}/assets/icons/apple-touch-icon.png">
+<link rel="stylesheet" href="{{S}}/css/app.css">
+<script src="{{S}}/js/outbox-core.js" defer></script>
+<script type="module" src="{{S}}/js/app.js"></script>
+<!-- The modules the first screen needs, fetched alongside app.js rather than
+     one import level at a time (each level is a round trip on a weak signal). -->
+<link rel="modulepreload" href="{{S}}/js/api.js">
+<link rel="modulepreload" href="{{S}}/js/util.js">
+<link rel="modulepreload" href="{{S}}/js/install.js">
+<link rel="modulepreload" href="{{S}}/js/list.js">
+<link rel="modulepreload" href="{{S}}/js/filters.js">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+  <a class="brand" href="/" data-link aria-label="{{SITE_NAME}}: home">
+    <img src="{{S}}/assets/logos/mark-tile-108.png" data-large="{{S}}/assets/icons/apple-touch-icon.png" alt="" width="36" height="36">
+    <span class="brand-text">
+      <span class="brand-name">Hunt Log</span>
+      <span class="brand-sub">{{PROP_NAME}}</span>
+    </span>
+  </a>
+  <nav class="topnav" aria-label="Main">
+    <a href="/" data-link data-nav="log">Log</a>
+    <a href="/stats" data-link data-nav="stats">Stats</a>
+    <a href="/waypoints" data-link data-nav="waypoints" hidden><svg class="navicon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span class="navlbl">Waypoints</span></a>
+  </nav>
+  <button type="button" class="installbtn" id="installbtn" hidden>
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span class="ilbl">Install</span><span class="sr"> the Hunt Log app</span>
+    <span class="itip" aria-hidden="true">Put the Hunt Log on your home screen: it opens full screen and loads fast on a weak signal.</span>
+  </button>
+  <div class="account" id="account"></div>
+</header>
+<main id="main" tabindex="-1">
+  <p class="loading">Loading…</p>
+</main>
+<aside class="guestnote" id="guestnote" aria-label="Log in for more" hidden></aside>
+<nav aria-label="Add an entry"><a class="fab" id="fab" href="/new" data-link hidden>
+  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+  <span>Log a hunt</span>
+</a></nav>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<noscript><p class="noscript">The Hunt Log needs JavaScript turned on.</p></noscript>
+</body>
+</html>

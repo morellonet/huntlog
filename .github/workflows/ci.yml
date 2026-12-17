@@ -1,0 +1,137 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  go-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+
+      - name: Run go vet and race detector tests
+        working-directory: src
+        run: |
+          go vet ./...
+          go test -race -count=1 -v ./...
+
+      - name: Run govulncheck
+        working-directory: src
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  lint-and-compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lint shell scripts
+        run: shellcheck install.sh image-builder restore-test test/run-ci.sh
+
+      - name: Validate reference Docker Compose config
+        run: |
+          cp env.example .env
+          docker compose -f docker-compose.yml config -q
+
+  docker-and-e2e:
+    needs: go-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build community fallback image
+        run: |
+          docker build \
+            --build-arg GO_BUILD=golang:1-alpine \
+            --build-arg RUNTIME_BASE=gcr.io/distroless/static-debian12:nonroot \
+            --build-arg VERSION=ci \
+            -t huntlog:ci .
+
+      - name: Scan CI image for fixed High/Critical CVEs
+        uses: anchore/scan-action@v6
+        with:
+          image: huntlog:ci
+          fail-build: true
+          severity-cutoff: high
+          only-fixed: true
+
+      - name: Run container smoke test (health + Google/Apple OAuth wiring)
+        run: |
+          SMOKE=$(mktemp -d)
+          trap 'docker rm -f huntlog-ci-smoke >/dev/null 2>&1 || true; rm -rf "$SMOKE"' EXIT
+          mkdir -p "$SMOKE/data" "$SMOKE/config"
+          printf 'smoke smoke-pass rw\nanonymous - ro\n' > "$SMOKE/config/users.txt"
+          python3 - "$SMOKE/config/apple.p8" <<'PYEOF'
+          import base64, secrets, sys
+          P = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
+          A = (P - 3) % P
+          GX = 0x6B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C296
+          GY = 0x4FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5
+          N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+          def add(p1, p2):
+              if p1 is None: return p2
+              if p2 is None: return p1
+              x1, y1 = p1; x2, y2 = p2
+              if x1 == x2:
+                  if (y1 + y2) % P == 0: return None
+                  lam = (3 * x1 * x1 + A) * pow(2 * y1, -1, P) % P
+              else:
+                  lam = (y2 - y1) * pow(x2 - x1, -1, P) % P
+              x3 = (lam * lam - x1 - x2) % P
+              return (x3, (lam * (x1 - x3) - y1) % P)
+          def mul(k, pt):
+              r, cur = None, pt
+              while k:
+                  if k & 1: r = add(r, cur)
+                  cur = add(cur, cur)
+                  k >>= 1
+              return r
+          def tlv(tag, body):
+              n = len(body)
+              l = bytes([n]) if n < 0x80 else bytes([0x81, n])
+              return bytes([tag]) + l + body
+          d = secrets.randbelow(N - 1) + 1
+          qx, qy = mul(d, (GX, GY))
+          pub = b"\x04" + qx.to_bytes(32, "big") + qy.to_bytes(32, "big")
+          ec_key = tlv(0x30, tlv(0x02, b"\x01") + tlv(0x04, d.to_bytes(32, "big")) + tlv(0xA1, tlv(0x03, b"\x00" + pub)))
+          alg_id = tlv(0x30, b"\x06\x07\x2a\x86\x48\xce\x3d\x02\x01\x06\x08\x2a\x86\x48\xce\x3d\x03\x01\x07")
+          pkcs8 = tlv(0x30, tlv(0x02, b"\x00") + alg_id + tlv(0x04, ec_key))
+          b64 = base64.encodebytes(pkcs8).decode("ascii")
+          open(sys.argv[1], "w", encoding="ascii").write("-----BEGIN PRIVATE KEY-----\n" + b64 + "-----END PRIVATE KEY-----\n")
+          PYEOF
+          chmod -R a+rwX "$SMOKE"
+          docker run -d --name huntlog-ci-smoke --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+            -e SESSION_KEY="$(openssl rand -hex 32)" \
+            -e BASE_URL=https://huntlog.example.com \
+            -e PROPERTY_NAME="CI Smoke Club" \
+            -e GOOGLE_CLIENT_ID=smoke-google-id \
+            -e GOOGLE_CLIENT_SECRET=smoke-google-secret \
+            -e APPLE_CLIENT_ID=com.example.huntlog.web \
+            -e APPLE_TEAM_ID=TEAM123456 \
+            -e APPLE_KEY_ID=KEY1234567 \
+            -e APPLE_PRIVATE_KEY_FILE=/config/apple.p8 \
+            -v "$SMOKE/data:/data" -v "$SMOKE/config:/config:ro" huntlog:ci >/dev/null
+          for _ in $(seq 1 20); do
+            if docker exec huntlog-ci-smoke /huntlog healthcheck >/dev/null 2>&1; then break; fi
+            sleep 0.5
+          done
+          docker exec huntlog-ci-smoke /huntlog healthcheck
+          docker run --rm --network container:huntlog-ci-smoke --entrypoint sh alpine:3 -eu -c '
+            me="$(wget -qO- http://127.0.0.1:8080/api/me)"
+            echo "$me" | grep -q "\"googleEnabled\":true"
+            echo "$me" | grep -q "\"appleEnabled\":true"
+            echo "$me" | grep -q "\"validationLabel\":\"Harvest validation\""
+            g="$(printf "GET /auth/google HTTP/1.0\r\nHost: huntlog.example.com\r\n\r\n" | nc -w 5 127.0.0.1 8080 | tr -d "\r")"
+            echo "$g" | grep -qi "^HTTP/1\.[01] 302"
+            a="$(printf "GET /auth/apple HTTP/1.0\r\nHost: huntlog.example.com\r\n\r\n" | nc -w 5 127.0.0.1 8080 | tr -d "\r")"
+            echo "$a" | grep -qi "^HTTP/1\.[01] 302"
+          '
+
+      - name: Run Playwright E2E and restore-test suite
+        run: ./test/run-ci.sh huntlog:ci

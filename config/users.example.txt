@@ -1,0 +1,32 @@
+# Hunt Log: users
+#
+# One user per line:   <name>  <password | google | apple | google,apple | ->  <rw | ro>  [disabled]
+#   name      a user name, or an email address for Google / Apple login
+#   password  plain text, no spaces; "google", "apple", or "google,apple" logs in via that provider as that email
+#   role      rw = add, edit and delete entries; ro = view, search, sort and filter only
+#   disabled  optional: the account is turned off but kept (also "off")
+#
+# The line "anonymous - ro" lets visitors who are not logged in view the log
+# (without photos, measurements, exact locations, maps, or stand names).
+# Delete or disable it to require login.
+#
+# Changes take effect within a few seconds; no restart needed. A disabled or
+# removed user cannot log in, and their open sessions end at their next request.
+#
+# Examples:
+#   alice                   s3cret-pass    rw              # can add and edit
+#   bob                     another-pass   ro              # view only
+#   hunter@example.com      google         rw              # Google login only
+#   member@example.com      apple          rw              # Apple login only
+#   both@example.com        google,apple   rw              # either Google or Apple (same role)
+#   abc123@privaterelay.appleid.com  apple ro              # Apple "Hide My Email" user
+#   olduser                 old-pass       rw   disabled   # turned off, line kept
+#   #former@example.com     google         ro              # commented out: also off
+#   anonymous               -              ro              # guests can view
+#
+# A "#" starts a comment at the start of a line or after a space, so a password
+# may contain "#" (e.g. pa#ss) as long as it does not start with one.
+
+alice                    s3cret-pass     rw
+bob                      another-pass    ro
+anonymous                -               ro

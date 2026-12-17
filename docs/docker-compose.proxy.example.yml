@@ -1,0 +1,22 @@
+# Example docker-compose.override.yml for running Hunt Log behind a reverse
+# proxy (Caddy, Traefik, nginx) on an internal Docker network with no host port.
+#
+# Copy to docker-compose.override.yml next to docker-compose.yml and customize.
+services:
+  huntlog:
+    ports: !reset []
+    environment:
+      - TZ=America/Chicago
+      - BASE_URL=https://huntlog.example.com
+      - PROPERTY_NAME=Oak Creek Club
+      - PROPERTY_LAT=39.8283
+      - PROPERTY_LON=-98.5795
+      - VALIDATION_LABEL=Harvest validation
+      - TRUSTED_PROXIES=172.20.0.0/16
+    networks:
+      - default
+      - proxy
+
+networks:
+  proxy:
+    external: true

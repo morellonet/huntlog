@@ -1,0 +1,13 @@
+.git
+.github
+docs
+test
+data
+.env
+config/users.txt
+config/*.p8
+README.md
+LICENSE
+CONTRIBUTING.md
+SECURITY.md
+*.md

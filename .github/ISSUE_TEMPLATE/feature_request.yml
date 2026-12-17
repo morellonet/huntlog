@@ -1,0 +1,48 @@
+name: Feature request
+description: Suggest a new capability or improvement for Hunt Log
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an improvement to Hunt Log! Please describe the problem you want to solve and how you expect it to work.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Clear, concise description of the feature or behavior you want.
+    validations:
+      required: true
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Use case / motivation
+      description: How would this be used in the field or during review?
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected behavior & acceptance criteria
+      description: Concrete requirements, UI/API details, offline behavior, or privacy expectations.
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Affected areas
+      multiple: true
+      options:
+        - Web UI / PWA
+        - Offline outbox / Service Worker
+        - Go API / SQLite schema
+        - Weather / Geocoding / Astronomy
+        - Waypoints / Maps
+        - Authentication / RBAC
+        - Docker / Deployment / CI
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional context
+      description: Screenshots, sample files, or edge cases.

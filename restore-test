@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# restore-test: start the huntlog image on a restored copy of this stack, as
+# automaint's weekly restore test does (it runs this in the restored copy,
+# passing its path). Passes when the app opens the restored database, runs
+# its migrations on it and answers its health check. No network, nothing
+# published; the copy is scratch and is deleted afterwards.
+#
+#   ./restore-test <restored stack dir>
+
+set -euo pipefail
+
+dir="$(cd "${1:-.}" && pwd)"
+name="huntlog-restoretest-$$"
+trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+
+# Resolve the image from HUNTLOG_IMAGE, the restored stack's .env, or defaults.
+img="${HUNTLOG_IMAGE:-}"
+if [[ -z "$img" && -f "$dir/.env" ]]; then
+    img="$(awk -F= '/^HUNTLOG_IMAGE=/{val=$2; sub(/#.*/, "", val); gsub(/^[[:space:]'\''"]+|[[:space:]'\''"]+$/, "", val); print val; exit}' "$dir/.env")"
+fi
+if [[ -z "$img" ]]; then
+    if docker image inspect "morello/huntlog:latest" >/dev/null 2>&1; then
+        img="morello/huntlog:latest"
+    elif docker image inspect "huntlog:latest" >/dev/null 2>&1; then
+        img="huntlog:latest"
+    else
+        img="morello/huntlog:latest"
+    fi
+fi
+
+# Verify the restored SQLite database itself first: the app would start on a
+# missing or empty file too, by creating a brand-new database.
+python3 - "$dir/data/huntlog.db" <<'PYEOF' || exit 1
+import sqlite3, sys
+path = sys.argv[1]
+try:
+    with open(path, "rb") as f:
+        assert f.read(16) == b"SQLite format 3\x00"
+    sqlite3.connect(f"file:{path}?mode=ro", uri=True).execute("SELECT count(*) FROM hunts").fetchone()
+except Exception as e:
+    sys.exit(f"data/huntlog.db in the restored copy isn't a usable huntlog database ({type(e).__name__})")
+PYEOF
+
+chmod -R a+rwX "$dir/data"
+session_key="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+docker run -d --name "$name" --network none --read-only --tmpfs /tmp --cap-drop ALL \
+    --security-opt no-new-privileges:true \
+    -e "SESSION_KEY=${session_key}" \
+    -v "$dir/data:/data" -v "$dir/config:/config:ro" "$img" serve >/dev/null
+
+for _ in $(seq 1 60); do
+    if docker exec "$name" /huntlog healthcheck >/dev/null 2>&1; then
+        hunts="$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT count(*) FROM hunts").fetchone()[0])' "$dir/data/huntlog.db")"
+        echo "huntlog $(docker exec "$name" /huntlog version) started on the restored data ($hunts entries)"
+        exit 0
+    fi
+    sleep 0.5
+done
+docker logs "$name" 2>&1 | tail -5 >&2
+echo "huntlog didn't start on the restored data" >&2
+exit 1

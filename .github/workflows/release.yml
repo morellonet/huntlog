@@ -1,0 +1,146 @@
+name: Release Image
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+  schedule:
+    # Daily at 06:00 UTC (00:00 CST / 01:00 CDT), before 02:00 node maintenance.
+    - cron: "0 6 * * *"
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+
+      - name: Run go vet, tests, and govulncheck
+        working-directory: src
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+          go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Login to DHI
+        uses: docker/login-action@v3
+        with:
+          registry: dhi.io
+          username: ${{ secrets.DHI_USERNAME }}
+          password: ${{ secrets.DHI_PASSWORD }}
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Resolve newest dhi.io/static tag and release metadata
+        id: meta
+        env:
+          DHI_USERNAME: ${{ secrets.DHI_USERNAME }}
+          DHI_PASSWORD: ${{ secrets.DHI_PASSWORD }}
+        run: |
+          static_tag="$(python3 - <<'PYEOF'
+          import base64, json, os, urllib.request
+          creds = base64.b64encode(f"{os.environ['DHI_USERNAME']}:{os.environ['DHI_PASSWORD']}".encode()).decode()
+          req = urllib.request.Request(
+              "https://dhi.io/token?service=registry.docker.io&scope=repository:static:pull",
+              headers={"Authorization": "Basic " + creds},
+          )
+          token = json.load(urllib.request.urlopen(req, timeout=20))["token"]
+          req = urllib.request.Request("https://dhi.io/v2/static/tags/list", headers={"Authorization": "Bearer " + token})
+          tags = json.load(urllib.request.urlopen(req, timeout=20))["tags"]
+          print(max(t for t in tags if len(t) > 8 and t[:8].isdigit() and t[8:] == "-musl-alpine"))
+          PYEOF
+          )"
+          date_tag=$(date -u +%Y%m%d)
+          version="${date_tag}.$(date -u +%H%M)"
+          tags="morello/huntlog:latest,morello/huntlog:${date_tag}"
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+            tags="${tags},morello/huntlog:${GITHUB_REF_NAME}"
+            version="${GITHUB_REF_NAME}"
+          fi
+          echo "static_tag=${static_tag}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tags=${tags}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push multi-arch image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          pull: true
+          no-cache: true
+          push: true
+          build-args: |
+            STATIC_TAG=${{ steps.meta.outputs.static_tag }}
+            VERSION=${{ steps.meta.outputs.version }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.created=${{ github.event.head_commit.timestamp }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.source=https://github.com/morellonet/huntlog
+
+      - name: Scan published image with Grype
+        id: scan
+        uses: anchore/scan-action@v6
+        with:
+          image: morello/huntlog:latest
+          output-format: sarif
+          fail-build: false
+
+      - name: Upload SARIF security report
+        uses: github/codeql-action/upload-sarif@v3
+        continue-on-error: true
+        with:
+          sarif_file: ${{ steps.scan.outputs.sarif }}
+
+      - name: Summarize CVE scan results
+        env:
+          SARIF_FILE: ${{ steps.scan.outputs.sarif }}
+          STATIC_TAG: ${{ steps.meta.outputs.static_tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          python3 - <<'PYEOF' >> "$GITHUB_STEP_SUMMARY"
+          import collections, json, os
+          counts = collections.Counter()
+          sarif_path = os.environ.get("SARIF_FILE", "")
+          if sarif_path and os.path.exists(sarif_path):
+              data = json.load(open(sarif_path, encoding="utf-8"))
+              for run in data.get("runs", []):
+                  rules = {r["id"]: r for r in run.get("tool", {}).get("driver", {}).get("rules", [])}
+                  for res in run.get("results", []):
+                      rule = rules.get(res.get("ruleId", ""), {})
+                      props = rule.get("properties", {})
+                      sev = props.get("security-severity", "")
+                      level = res.get("level", "note")
+                      try:
+                          score = float(sev)
+                      except (TypeError, ValueError):
+                          score = -1
+                      if score >= 9.0:
+                          counts["Critical"] += 1
+                      elif score >= 7.0 or level == "error":
+                          counts["High"] += 1
+                      elif score >= 4.0 or level == "warning":
+                          counts["Medium"] += 1
+                      else:
+                          counts["Low/Other"] += 1
+          print("### Release Summary\n")
+          print(f"- **Version:** `{os.environ['VERSION']}`")
+          print(f"- **Runtime base:** `dhi.io/static:{os.environ['STATIC_TAG']}`")
+          print(f"- **CVEs found (Grype):** Critical={counts['Critical']}, High={counts['High']}, Medium={counts['Medium']}, Low/Other={counts['Low/Other']}")
+          PYEOF

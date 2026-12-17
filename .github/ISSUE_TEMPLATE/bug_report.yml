@@ -1,0 +1,35 @@
+name: Bug report
+description: Report unexpected behavior or a regression in Hunt Log
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Step-by-step instructions to reproduce the issue.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Hunt Log version / image tag
+      placeholder: e.g. v1.0.0 or 20261217.0600
+  - type: input
+    id: environment
+    attributes:
+      label: Browser / OS / Reverse Proxy
+      placeholder: e.g. iOS Safari 18, Android Chrome, Caddy
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Sanitized `docker logs huntlog` or browser console output (remove any tokens or personal data).
+      render: shell

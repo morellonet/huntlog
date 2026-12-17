@@ -1,0 +1,13 @@
+.env
+config/users.txt
+config/apple.p8
+config/*.p8
+data/
+test/node_modules/
+test/package*.json
+test/profile-*/
+test/dom/
+test/shots/
+test/proxy.log
+test/results-*.json
+*.log

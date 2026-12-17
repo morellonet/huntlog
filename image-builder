@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+# image-builder: build the Hunt Log image (Go app with its web front end
+# embedded, on distroless dhi.io/static or community distroless) from ./src.
+# Builds and tags huntlog locally; --push also tags and pushes morello/huntlog
+# to Docker Hub.
+#
+# Usage:
+#   ./image-builder               # build huntlog:latest and :YYYYMMDD locally (DHI)
+#   ./image-builder --community   # build using public golang:1-alpine + gcr.io/distroless
+#   ./image-builder --push        # build and push HUB_REPO
+#
+# Optional:
+#   IMAGE         Local image name (default: huntlog)
+#   HUB_REPO      Docker Hub repo for --push (default: morello/huntlog)
+#   STATIC_TAG    dhi.io/static runtime tag (default: newest YYYYMMDD-musl-alpine)
+#   GO_BUILD      Go builder image override
+#   RUNTIME_BASE  Runtime base image override
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+cd "$SCRIPT_DIR"
+
+: "${IMAGE:=huntlog}"
+: "${HUB_REPO:=morello/${IMAGE}}"
+
+PUSH=0
+COMMUNITY=0
+VERSION=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --push) PUSH=1 ;;
+        --no-push) PUSH=0 ;;
+        --community) COMMUNITY=1 ;;
+        --version) VERSION="${2:-}"; [[ -n "$VERSION" ]] || { echo "--version requires a tag" >&2; exit 2; }; shift ;;
+        -h|--help) awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "$SCRIPT_DIR/${0##*/}"; exit 0 ;;
+        *) echo "unknown arg: $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+
+DATE_TAG="$(date -u +%Y%m%d)"
+: "${VERSION:=${DATE_TAG}.$(date -u +%H%M)}"
+
+build_args=(--build-arg "VERSION=${VERSION}")
+PROBE_IMAGE="${PROBE_IMAGE:-dhi.io/alpine-base:3.23}"
+
+if [[ "$COMMUNITY" -eq 1 ]]; then
+    : "${GO_BUILD:=golang:1-alpine}"
+    : "${RUNTIME_BASE:=gcr.io/distroless/static-debian12:nonroot}"
+    PROBE_IMAGE="alpine:3"
+    build_args+=(--build-arg "GO_BUILD=${GO_BUILD}" --build-arg "RUNTIME_BASE=${RUNTIME_BASE}")
+    echo "==> runtime base ${RUNTIME_BASE} (community build)"
+else
+    # dhi.io/static publishes dated tags, so query the registry for the newest one.
+    latest_dhi_tag() {  # <repo> <suffix after YYYYMMDD>
+        python3 -I - "$1" "$2" <<'PYEOF'
+import json, os, sys, urllib.request
+repo, suffix = sys.argv[1], sys.argv[2]
+cfg = json.load(open(os.path.join(os.environ.get("DOCKER_CONFIG", os.path.expanduser("~/.docker")), "config.json")))
+auth = next(v["auth"] for k, v in cfg.get("auths", {}).items() if "dhi.io" in k)
+req = urllib.request.Request(f"https://dhi.io/token?service=registry.docker.io&scope=repository:{repo}:pull",
+                             headers={"Authorization": "Basic " + auth})
+token = json.load(urllib.request.urlopen(req, timeout=20))["token"]
+req = urllib.request.Request(f"https://dhi.io/v2/{repo}/tags/list", headers={"Authorization": "Bearer " + token})
+tags = json.load(urllib.request.urlopen(req, timeout=20))["tags"]
+print(max(t for t in tags if t[:8].isdigit() and t[8:] == suffix))
+PYEOF
+    }
+    if [[ -z "${RUNTIME_BASE:-}" ]]; then
+        : "${STATIC_TAG:=$(latest_dhi_tag static -musl-alpine)}"
+        if [[ -z "$STATIC_TAG" ]]; then
+            echo "error: couldn't look up the newest dhi.io/static tag (dhi.io unreachable, or not logged in: docker login dhi.io); set STATIC_TAG or pass --community" >&2
+            exit 1
+        fi
+        build_args+=(--build-arg "STATIC_TAG=${STATIC_TAG}")
+        echo "==> runtime base dhi.io/static:${STATIC_TAG}"
+    else
+        build_args+=(--build-arg "RUNTIME_BASE=${RUNTIME_BASE}")
+        echo "==> runtime base ${RUNTIME_BASE}"
+    fi
+    if [[ -n "${GO_BUILD:-}" ]]; then
+        build_args+=(--build-arg "GO_BUILD=${GO_BUILD}")
+    fi
+fi
+
+echo "==> building ${IMAGE}:{latest,${DATE_TAG}} (version ${VERSION})"
+docker build --pull \
+    "${build_args[@]}" \
+    --tag "${IMAGE}:latest" \
+    --tag "${IMAGE}:${DATE_TAG}" \
+    --label "org.opencontainers.image.title=Hunt Log" \
+    --label "org.opencontainers.image.version=${VERSION}" \
+    --label "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    .
+
+echo "==> Smoke test: start the image on a scratch data dir and verify health + auth wiring"
+SMOKE="$(mktemp -d)"
+NAME="huntlog-smoke-$$"
+cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; rm -rf "$SMOKE"; }
+trap cleanup EXIT
+mkdir -p "$SMOKE/data" "$SMOKE/config"
+printf 'smoke smoke-pass rw\nanonymous - ro\n' > "$SMOKE/config/users.txt"
+# Generate an ephemeral P-256 ECDSA PKCS#8 key in pure Python (no openssl required).
+python3 -I - "$SMOKE/config/apple.p8" <<'PYEOF'
+import base64, secrets, sys
+
+P = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
+A = (P - 3) % P
+GX = 0x6B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C296
+GY = 0x4FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5
+N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+
+def add(p1, p2):
+    if p1 is None: return p2
+    if p2 is None: return p1
+    x1, y1 = p1; x2, y2 = p2
+    if x1 == x2:
+        if (y1 + y2) % P == 0: return None
+        lam = (3 * x1 * x1 + A) * pow(2 * y1, -1, P) % P
+    else:
+        lam = (y2 - y1) * pow(x2 - x1, -1, P) % P
+    x3 = (lam * lam - x1 - x2) % P
+    return (x3, (lam * (x1 - x3) - y1) % P)
+
+def mul(k, pt):
+    r, cur = None, pt
+    while k:
+        if k & 1: r = add(r, cur)
+        cur = add(cur, cur)
+        k >>= 1
+    return r
+
+def tlv(tag, body):
+    n = len(body)
+    l = bytes([n]) if n < 0x80 else bytes([0x81, n])
+    return bytes([tag]) + l + body
+
+d = secrets.randbelow(N - 1) + 1
+qx, qy = mul(d, (GX, GY))
+pub = b"\x04" + qx.to_bytes(32, "big") + qy.to_bytes(32, "big")
+ec_key = tlv(0x30,
+    tlv(0x02, b"\x01") +
+    tlv(0x04, d.to_bytes(32, "big")) +
+    tlv(0xA1, tlv(0x03, b"\x00" + pub))
+)
+alg_id = tlv(0x30,
+    b"\x06\x07\x2a\x86\x48\xce\x3d\x02\x01" +
+    b"\x06\x08\x2a\x86\x48\xce\x3d\x03\x01\x07"
+)
+pkcs8 = tlv(0x30, tlv(0x02, b"\x00") + alg_id + tlv(0x04, ec_key))
+b64 = base64.encodebytes(pkcs8).decode("ascii")
+with open(sys.argv[1], "w", encoding="ascii") as f:
+    f.write("-----BEGIN PRIVATE KEY-----\n" + b64 + "-----END PRIVATE KEY-----\n")
+PYEOF
+chmod -R a+rwX "$SMOKE"
+session_key="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+docker run -d --name "$NAME" --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+    -e "SESSION_KEY=${session_key}" \
+    -e BASE_URL=https://huntlog.example.com \
+    -e PROPERTY_NAME="Smoke Test Club" \
+    -e GOOGLE_CLIENT_ID=smoke-google-id \
+    -e GOOGLE_CLIENT_SECRET=smoke-google-secret \
+    -e APPLE_CLIENT_ID=com.example.huntlog.web \
+    -e APPLE_TEAM_ID=TEAM123456 \
+    -e APPLE_KEY_ID=KEY1234567 \
+    -e APPLE_PRIVATE_KEY_FILE=/config/apple.p8 \
+    -v "$SMOKE/data:/data" -v "$SMOKE/config:/config:ro" "${IMAGE}:latest" >/dev/null
+ok=0
+for _ in $(seq 1 20); do
+    if docker exec "$NAME" /huntlog healthcheck >/dev/null 2>&1; then ok=1; break; fi
+    sleep 0.5
+done
+if [[ "$ok" -ne 1 ]]; then
+    docker logs "$NAME" >&2 || true
+    echo "error: smoke test: /healthz never answered" >&2
+    exit 1
+fi
+docker run --rm --network "container:${NAME}" --entrypoint sh "$PROBE_IMAGE" -eu -c '
+    me="$(wget -qO- http://127.0.0.1:8080/api/me)"
+    echo "$me" | grep -q "\"googleEnabled\":true" || { echo "error: smoke test: googleEnabled not true in /api/me: $me" >&2; exit 1; }
+    echo "$me" | grep -q "\"appleEnabled\":true" || { echo "error: smoke test: appleEnabled not true in /api/me: $me" >&2; exit 1; }
+    echo "$me" | grep -q "\"validationLabel\":\"Harvest validation\"" || { echo "error: smoke test: validationLabel missing in /api/me: $me" >&2; exit 1; }
+
+    g="$(printf "GET /auth/google HTTP/1.0\r\nHost: huntlog.example.com\r\n\r\n" | nc -w 5 127.0.0.1 8080 | tr -d "\r")"
+    echo "$g" | grep -qi "^HTTP/1\.[01] 302" || { echo "error: smoke test: /auth/google did not return 302" >&2; exit 1; }
+    echo "$g" | grep -qi "^Location: https://accounts\.google\.com/o/oauth2/v2/auth?" || { echo "error: smoke test: /auth/google bad Location" >&2; exit 1; }
+    echo "$g" | grep -q "redirect_uri=https%3A%2F%2Fhuntlog\.example\.com%2Fauth%2Fgoogle%2Fcallback" || { echo "error: smoke test: /auth/google bad redirect_uri" >&2; exit 1; }
+    echo "$g" | grep -qi "^Set-Cookie: hl_oauth=.*HttpOnly.*Secure.*SameSite=Lax" || { echo "error: smoke test: /auth/google bad cookie" >&2; exit 1; }
+
+    a="$(printf "GET /auth/apple HTTP/1.0\r\nHost: huntlog.example.com\r\n\r\n" | nc -w 5 127.0.0.1 8080 | tr -d "\r")"
+    echo "$a" | grep -qi "^HTTP/1\.[01] 302" || { echo "error: smoke test: /auth/apple did not return 302" >&2; exit 1; }
+    echo "$a" | grep -qi "^Location: https://appleid\.apple\.com/auth/authorize?" || { echo "error: smoke test: /auth/apple bad Location" >&2; exit 1; }
+    echo "$a" | grep -q "client_id=com\.example\.huntlog\.web" || { echo "error: smoke test: /auth/apple bad client_id" >&2; exit 1; }
+    echo "$a" | grep -q "redirect_uri=https%3A%2F%2Fhuntlog\.example\.com%2Fauth%2Fapple%2Fcallback" || { echo "error: smoke test: /auth/apple bad redirect_uri" >&2; exit 1; }
+    echo "$a" | grep -q "response_mode=form_post" || { echo "error: smoke test: /auth/apple missing response_mode=form_post" >&2; exit 1; }
+    echo "$a" | grep -qi "^Set-Cookie: hl_oauth_apple=.*HttpOnly.*Secure.*SameSite=None" || { echo "error: smoke test: /auth/apple bad cookie" >&2; exit 1; }
+'
+echo "    healthz ok, google + apple auth wiring ok, version $(docker exec "$NAME" /huntlog version)"
+
+echo "==> Checking scanner coverage (every binary visible to grype)"
+COVERAGE="${SCAN_COVERAGE:-$SCRIPT_DIR/../vulnscan/scan-coverage}"
+if [[ -x "$COVERAGE" ]]; then
+    "$COVERAGE" "${IMAGE}:latest" | sed 's/^/    /'
+else
+    echo "    warning: $COVERAGE not found; coverage not checked" >&2
+fi
+
+if [[ "$PUSH" -eq 1 ]]; then
+    echo "==> pushing ${HUB_REPO}:latest and ${HUB_REPO}:${DATE_TAG}"
+    docker tag "${IMAGE}:latest" "${HUB_REPO}:latest"
+    docker tag "${IMAGE}:latest" "${HUB_REPO}:${DATE_TAG}"
+    docker push "${HUB_REPO}:latest"
+    docker push "${HUB_REPO}:${DATE_TAG}"
+    echo "==> Done. built ${IMAGE}:latest and pushed ${HUB_REPO}"
+else
+    echo "==> Done. built ${IMAGE}:latest locally (not pushed)"
+fi
