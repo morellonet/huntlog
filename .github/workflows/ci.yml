@@ -54,7 +54,7 @@ jobs:
             -t huntlog:ci .
 
       - name: Scan CI image for fixed High/Critical CVEs
-        uses: anchore/scan-action@v6
+        uses: anchore/scan-action@v7
         with:
           image: huntlog:ci
           fail-build: true
