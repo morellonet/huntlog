@@ -8,7 +8,7 @@ Day-to-day administration, reverse proxy configuration, OAuth setup, backup/rest
 
 ### Direct Host Port (LAN / Quickstart)
 
-The default [`docker-compose.yml`](../docker-compose.yml) binds `${HUNTLOG_PORT:-8080}:8080` and reads configuration from `.env`:
+The default [`docker-compose.yml`](../docker-compose.yml) binds `${HUNTLOG_BIND:-127.0.0.1}:${HUNTLOG_PORT:-8080}:8080` and reads configuration from `.env` (keep `data/` and `config/` mode `750`, and `.env` / `config/users.txt` mode `600`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/morellonet/huntlog/main/install.sh | bash

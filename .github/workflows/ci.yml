@@ -37,6 +37,7 @@ jobs:
 
       - name: Validate reference Docker Compose config
         run: |
+          docker compose -f docker-compose.yml config -q
           cp env.example .env
           docker compose -f docker-compose.yml config -q
 
@@ -107,7 +108,9 @@ jobs:
           open(sys.argv[1], "w", encoding="ascii").write("-----BEGIN PRIVATE KEY-----\n" + b64 + "-----END PRIVATE KEY-----\n")
           PYEOF
           chmod -R a+rwX "$SMOKE"
-          docker run -d --name huntlog-ci-smoke --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+          docker run -d --name huntlog-ci-smoke --network none --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,uid=65532,gid=65532,mode=1700,size=128m \
+            --cap-drop ALL --security-opt no-new-privileges:true \
             -e SESSION_KEY="$(openssl rand -hex 32)" \
             -e BASE_URL=https://huntlog.example.com \
             -e PROPERTY_NAME="CI Smoke Club" \

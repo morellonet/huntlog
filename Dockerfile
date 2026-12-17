@@ -31,15 +31,15 @@ FROM ${RUNTIME_BASE}
 COPY --from=build /out/huntlog /huntlog
 # Mount points owned by the default nonroot user (compose mounts ./data and
 # ./config over them).
-COPY --from=build --chown=1000:1000 /out/data /data
-COPY --from=build --chown=1000:1000 /out/config /config
+COPY --from=build --chown=65532:65532 /out/data /data
+COPY --from=build --chown=65532:65532 /out/config /config
 
 LABEL org.opencontainers.image.title="huntlog" \
       org.opencontainers.image.description="Self-hosted, offline-first hunting log PWA with weather, moon phase, GPS/EXIF photos, onX waypoints, and OAuth/RBAC" \
       org.opencontainers.image.source="https://github.com/morellonet/huntlog" \
       org.opencontainers.image.licenses="MIT"
 
-USER 1000:1000
+USER 65532:65532
 EXPOSE 8080
 ENV DATA_DIR=/data USERS_FILE=/config/users.txt LISTEN=:8080
 HEALTHCHECK --interval=60s --timeout=5s --start-period=10s CMD ["/huntlog", "healthcheck"]

@@ -89,10 +89,10 @@ curl -fsSL https://raw.githubusercontent.com/morellonet/huntlog/main/install.sh 
 
 The installer checks Docker & Compose, downloads `docker-compose.yml`, `env.example`, `config/users.example.txt`, and `restore-test`, generates a secure random `SESSION_KEY` in `.env` (mode `600`) and an initial `admin` user in `config/users.txt` (mode `600`), pulls `morello/huntlog:latest`, and starts the container.
 
-Pass `--seed` to populate 2 seasons of synthetic sample data right away, or `--port 8081 --property "Oak Creek"` to customize:
+Pass `--seed` to populate 2 seasons of synthetic sample data right away, or `--bind 0.0.0.0 --port 8081 --property "Oak Creek"` to expose on LAN with custom settings:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/morellonet/huntlog/main/install.sh | bash -s -- --seed --property "Oak Creek"
+curl -fsSL https://raw.githubusercontent.com/morellonet/huntlog/main/install.sh | bash -s -- --seed --bind 0.0.0.0 --property "Oak Creek"
 ```
 
 ### Manual Docker Compose Setup
@@ -102,12 +102,13 @@ git clone https://github.com/morellonet/huntlog.git
 cd huntlog
 cp env.example .env && chmod 600 .env
 cp config/users.example.txt config/users.txt && chmod 600 config/users.txt
-mkdir -p data
+mkdir -p data && chmod 750 data
+chmod 750 config
 # Set SESSION_KEY=$(openssl rand -hex 32) and customize PROPERTY_NAME / lat / lon in .env
 docker compose up -d
 ```
 
-Open `http://localhost:8080/` (or your configured `HUNTLOG_PORT`).
+Open `http://localhost:8080/` (by default `HUNTLOG_BIND=127.0.0.1`; set `HUNTLOG_BIND=0.0.0.0` in `.env` for direct LAN access, or put Hunt Log behind a reverse proxy).
 
 ### Reverse Proxy / `automaint` Production Override
 
@@ -139,7 +140,9 @@ Every nightly build runs `go vet`, `go test -race`, and `govulncheck`, builds ag
 | `PROPERTY_LAT` / `PROPERTY_LON` | `39.8283` / `-98.5795` | Default map center and "weather today" coordinates |
 | `VALIDATION_LABEL` | `Harvest validation` | Label for the deer/turkey harvest tag input, detail fact, and CSV column |
 | `TZ` | `UTC` | Property time zone (used for entry timestamps and sunrise/sunset) |
+| `HUNTLOG_BIND` | `127.0.0.1` | Host interface bind address in Compose (`0.0.0.0` for LAN access) |
 | `HUNTLOG_PORT` | `8080` | Host HTTP port in the default Compose file |
+| `PUID` / `PGID` | `65532` / `65532` | Container UID/GID (set to your host user in `.env`; `install.sh` auto-detects) |
 | `TRUSTED_PROXIES` | *(empty)* | Comma-separated CIDRs/IPs allowed to set `X-Real-IP` / `X-Forwarded-For` |
 | `GOOGLE_CLIENT_ID` / `SECRET` | *(empty)* | Optional Google OAuth Web client credentials |
 | `APPLE_CLIENT_ID` / `TEAM_ID` / `KEY_ID` / `PRIVATE_KEY*` | *(empty)* | Optional Sign in with Apple credentials |

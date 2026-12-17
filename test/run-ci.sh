@@ -53,7 +53,7 @@ docker run -d --name "$APP_NAME" --user "${HOST_UID}:${HOST_GID}" \
     -e TRUSTED_PROXIES=127.0.0.0/8 \
     -p 127.0.0.1:9191:8080 \
     -v "$SCRATCH/data:/data" -v "$SCRATCH/config:/config:ro" \
-    --read-only --tmpfs "/tmp:uid=${HOST_UID},gid=${HOST_GID}" --cap-drop ALL --security-opt no-new-privileges:true \
+    --read-only --tmpfs "/tmp:rw,noexec,nosuid,nodev,uid=${HOST_UID},gid=${HOST_GID},mode=1700,size=128m" --cap-drop ALL --security-opt no-new-privileges:true \
     "$IMAGE" serve >/dev/null
 
 ok=0

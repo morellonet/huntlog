@@ -85,7 +85,7 @@ PYEOF
 fi
 
 echo "==> building ${IMAGE}:{latest,${DATE_TAG}} (version ${VERSION})"
-docker build --pull \
+docker build --pull --no-cache \
     "${build_args[@]}" \
     --tag "${IMAGE}:latest" \
     --tag "${IMAGE}:${DATE_TAG}" \
@@ -155,7 +155,9 @@ with open(sys.argv[1], "w", encoding="ascii") as f:
 PYEOF
 chmod -R a+rwX "$SMOKE"
 session_key="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-docker run -d --name "$NAME" --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+docker run -d --name "$NAME" --network none --read-only \
+    --tmpfs /tmp:rw,noexec,nosuid,nodev,uid=65532,gid=65532,mode=1700,size=128m \
+    --cap-drop ALL --security-opt no-new-privileges:true \
     -e "SESSION_KEY=${session_key}" \
     -e BASE_URL=https://huntlog.example.com \
     -e PROPERTY_NAME="Smoke Test Club" \

@@ -19,7 +19,7 @@ flowchart LR
 
   Proxy["Reverse Proxy (Caddy / Traefik / nginx)<br/>TLS + X-Real-IP"]
 
-  subgraph Server["huntlog Container (dhi.io/static, uid 1000)"]
+  subgraph Server["huntlog Container (dhi.io/static, uid 65532)"]
     HTTP["Go HTTP Server + Embedded Assets (/s/&lt;hash&gt;/)"]
     Auth["Auth &amp; RBAC (users.txt, HMAC Cookies, OAuth)"]
     Photo["5-Size JPEG Pipeline (EXIF Stripped)"]
@@ -159,6 +159,6 @@ flowchart LR
 
 ## Container Hardening
 
-- **Distroless Runtime:** `dhi.io/static` (musl Alpine) containing only the static `/huntlog` binary and non-root `/data` and `/config` mount points (`UID:GID 1000:1000`).
-- **Compose Controls:** `read_only: true`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, bounded `tmpfs` (`/tmp`, 128 MB), `cpus: 2`, `mem_limit: 2g`, `pids_limit: 128`.
+- **Distroless Runtime:** `dhi.io/static` (musl Alpine) containing only the static `/huntlog` binary and non-root `/data` and `/config` mount points (`UID:GID 65532:65532` default, overridable via `PUID`/`PGID`).
+- **Compose Controls:** `read_only: true`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, `ipc: private`, bounded `tmpfs` (`/tmp`, `rw,noexec,nosuid,nodev,mode=1700`, 128 MB), `ulimits` (`nofile: 4096`), `stop_grace_period: 15s`, `logging` (`json-file`, `10m` x `3`), `cpus: 2`, `mem_limit: 2g`, `memswap_limit: 2g`, `pids_limit: 128`, and localhost-only default port binding (`HUNTLOG_BIND=127.0.0.1`).
 - **HTTP Security Headers:** Strict Content Security Policy (`default-src 'self'`, map tiles allowlisted), `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `SameSite` + `HttpOnly` + `Secure` (when `BASE_URL` is `https://`) cookies, and Origin/Sec-Fetch-Site CSRF protection.

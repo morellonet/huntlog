@@ -6,6 +6,7 @@
 #
 # Options:
 #   --dir <path>         install directory (default: ./huntlog, or existing checkout)
+#   --bind <addr>        host bind address (default: 127.0.0.1; 0.0.0.0 for LAN)
 #   --port <port>        HTTP port for Hunt Log (default: 8080)
 #   --property <name>    property display name (default: My Property)
 #   --base-url <url>     public URL (default: http://localhost:<port>)
@@ -18,6 +19,7 @@ set -euo pipefail
 
 RAW_BASE="${HUNTLOG_RAW_BASE:-https://raw.githubusercontent.com/morellonet/huntlog/main}"
 DEST=""
+BIND="127.0.0.1"
 PORT="8080"
 PROPERTY="My Property"
 BASE_URL=""
@@ -28,6 +30,7 @@ START=1
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --dir) DEST="${2%/}"; shift ;;
+        --bind) BIND="$2"; shift ;;
         --port) PORT="$2"; shift ;;
         --property) PROPERTY="$2"; shift ;;
         --base-url) BASE_URL="$2"; shift ;;
@@ -85,7 +88,7 @@ echo "==> Preparing $DEST"
 mkdir -p "$DEST/config" "$DEST/data"
 chmod 755 "$DEST"
 chmod 750 "$DEST/config"
-chmod 775 "$DEST/data"
+chmod 750 "$DEST/data"
 
 fetch_file "docker-compose.yml" "$DEST/docker-compose.yml"
 fetch_file "env.example" "$DEST/env.example"
@@ -126,13 +129,14 @@ else
     tz="$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || echo UTC)"
     [[ -n "$tz" ]] || tz="UTC"
     session_key="$(gen_hex 32)"
-    python3 - "$DEST/env.example" "$DEST/.env" "$puid" "$pgid" "$tz" "$PORT" "$BASE_URL" "$PROPERTY" "$session_key" <<'PYEOF'
+    python3 - "$DEST/env.example" "$DEST/.env" "$puid" "$pgid" "$tz" "$BIND" "$PORT" "$BASE_URL" "$PROPERTY" "$session_key" <<'PYEOF'
 import sys
-src, dst, puid, pgid, tz, port, base_url, prop, skey = sys.argv[1:]
+src, dst, puid, pgid, tz, bind, port, base_url, prop, skey = sys.argv[1:]
 repl = {
     "PUID": puid,
     "PGID": pgid,
     "TZ": tz,
+    "HUNTLOG_BIND": bind,
     "HUNTLOG_PORT": port,
     "BASE_URL": base_url,
     "PROPERTY_NAME": prop,
@@ -149,7 +153,7 @@ with open(dst, "w", encoding="utf-8") as f:
     f.writelines(lines)
 PYEOF
     chmod 600 "$DEST/.env"
-    ok "wrote .env (uid=$puid gid=$pgid tz=$tz port=$PORT)"
+    ok "wrote .env (uid=$puid gid=$pgid tz=$tz bind=$BIND port=$PORT)"
 fi
 
 cd "$DEST"
@@ -167,7 +171,12 @@ if [[ "$START" -eq 1 ]]; then
     host_name="$(hostname -f 2>/dev/null || hostname -s)"
     echo ""
     echo "==> Hunt Log is running!"
-    echo "    URL:         http://${host_name}:${PORT}/"
+    if [[ "$BIND" == "127.0.0.1" ]]; then
+        echo "    URL:         http://localhost:${PORT}/"
+        echo "    Bind:        127.0.0.1 (set HUNTLOG_BIND=0.0.0.0 in .env for LAN access)"
+    else
+        echo "    URL:         http://${host_name}:${PORT}/"
+    fi
     if [[ -n "$ADMIN_PASS" ]]; then
         echo "    Login:       admin / ${ADMIN_PASS}"
     fi

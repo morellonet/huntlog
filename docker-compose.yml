@@ -1,6 +1,6 @@
 name: huntlog
 # Reference Docker Compose deployment for Hunt Log (compatible with automaint).
-# Keep this file mode 644 and .env / config/users.txt mode 600.
+# Keep this file mode 644, data/ and config/ mode 750, and .env / config/users.txt mode 600.
 services:
   huntlog:
     image: ${HUNTLOG_IMAGE:-morello/huntlog:latest}
@@ -11,10 +11,18 @@ services:
     mem_limit: ${HUNTLOG_MEM:-2g}
     memswap_limit: ${HUNTLOG_MEM:-2g}
     pids_limit: 128
-    user: '${PUID:-1000}:${PGID:-1000}'
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 4096
+    ipc: private
+    stop_grace_period: 15s
+    user: '${PUID:-65532}:${PGID:-65532}'
     ports:
-      - '${HUNTLOG_PORT:-8080}:8080'
-    env_file: .env
+      - '${HUNTLOG_BIND:-127.0.0.1}:${HUNTLOG_PORT:-8080}:8080'
+    env_file:
+      - path: .env
+        required: false
     environment:
       - TZ=${TZ:-UTC}
       - BASE_URL=${BASE_URL:-http://localhost:8080}
@@ -27,12 +35,17 @@ services:
       - ./data:/data
       - ./config:/config:ro
     tmpfs:
-      - /tmp:uid=${PUID:-1000},gid=${PGID:-1000},size=128m
+      - /tmp:rw,noexec,nosuid,nodev,uid=${PUID:-65532},gid=${PGID:-65532},mode=1700,size=128m
     read_only: true
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
       test: ["CMD", "/huntlog", "healthcheck"]
       interval: 30s
