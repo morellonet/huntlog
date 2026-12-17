@@ -5,6 +5,7 @@ import { html, raw, $, $$, icon, fmtDateLong, fmtTime, fmtClock, num, compass, w
   durationMin, fmtDuration } from './util.js';
 import { writeFilters } from './filters.js';
 import { markerHtml, markerMeta } from './map-icons.js';
+import { shareHunt } from './share.js';
 
 // How wide the gallery shows a photo, for srcset: it fits a box 100vw wide
 // and 75vw tall on phones (420 px tall from 960 px), so portrait photos are
@@ -75,9 +76,10 @@ export async function render(main, { params, app }) {
         <p class="eyebrow">${fmtDateLong(h.harvestedAt)} · ${timeLabel}${h.noHarvest ? raw(' <span class="noharv">no harvest</span>') : ''}${h.notRecovered ? raw(' <span class="unrec">not recovered</span>') : ''}${h.isSample ? raw(' <span class="sample">sample</span>') : ''}</p>
         <h1>${titleOf(h)}</h1>
         <p class="muted">${!h.noHarvest && hasShooter(k) ? `${h.notRecovered ? 'Shot by' : 'Taken by'} ${shooter}${others.length ? ` · with ${others.join(', ')}` : ''}` : `${k === 'trap' ? 'Checked by' : h.noHarvest ? 'Hunted by' : 'Hunters:'} ${h.hunters.map((x) => x.name).join(', ')}`}</p>
-        ${me.canWrite ? html`<div class="actions">
-          <a class="btn small" href="/h/${h.id}/edit" data-link>${icon('edit')}Edit</a>
-          <button class="btn small danger" type="button" id="del">${icon('trash')}Delete</button>
+        ${me.user && !me.user.anonymous ? html`<div class="actions">
+          <button class="btn small" type="button" id="share-btn">${icon('share')}Share</button>
+          ${me.canWrite ? html`<a class="btn small" href="/h/${h.id}/edit" data-link>${icon('edit')}Edit</a>
+          <button class="btn small danger" type="button" id="del">${icon('trash')}Delete</button>` : ''}
         </div>` : ''}
       </div>
 
@@ -181,6 +183,17 @@ export async function render(main, { params, app }) {
   const strip = $('.hourly', main), nowCell = $('.hourly .now', main);
   if (strip && nowCell) strip.scrollLeft = nowCell.offsetLeft - strip.offsetLeft - (strip.clientWidth - nowCell.clientWidth) / 2;
 
+  let closeShareSheet = null;
+  const shareBtn = $('#share-btn', main);
+  if (shareBtn) shareBtn.onclick = async () => {
+    if (closeShareSheet) closeShareSheet();
+    closeShareSheet = await shareHunt(h, {
+      origin: location.origin,
+      propertyName: me.property?.name || '',
+      triggerEl: shareBtn,
+    });
+  };
+
   const del = $('#del', main);
   if (del) del.onclick = async () => {
     if (!confirm('Delete this entry and its photos? This can’t be undone.')) return;
@@ -207,7 +220,10 @@ export async function render(main, { params, app }) {
       mapObserver.observe(dmap);
     } else load();
   }
-  return () => mapObserver && mapObserver.disconnect();
+  return () => {
+    if (mapObserver) mapObserver.disconnect();
+    if (closeShareSheet) closeShareSheet();
+  };
 }
 
 function hourly(h) {

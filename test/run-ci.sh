@@ -103,6 +103,7 @@ echo "==> Running Playwright E2E tests"
 docker exec "$PW_NAME" node kinds.mjs http://127.0.0.1:9191 testrw:rw-pass-123
 docker exec "$PW_NAME" node unrecovered.mjs http://127.0.0.1:9191 testrw:rw-pass-123
 docker exec "$PW_NAME" node no-harvest.mjs http://127.0.0.1:9191 testrw:rw-pass-123
+docker exec "$PW_NAME" node share.mjs http://127.0.0.1:9191 testrw:rw-pass-123 testro:ro-pass-123
 docker exec "$PW_NAME" node autocomplete.mjs http://127.0.0.1:9191 testrw:rw-pass-123
 docker exec "$PW_NAME" node dragdrop.mjs
 docker exec "$PW_NAME" node blocked-storage.mjs
