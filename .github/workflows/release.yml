@@ -96,7 +96,7 @@ jobs:
 
       - name: Scan published image with Grype
         id: scan
-        uses: anchore/scan-action@v6
+        uses: anchore/scan-action@v7
         with:
           image: morello/huntlog:latest
           output-format: sarif
