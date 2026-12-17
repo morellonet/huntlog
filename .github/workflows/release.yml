@@ -20,7 +20,8 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.27.x"
+          go-version: "^1.27.5"
+          check-latest: true
           cache-dependency-path: src/go.sum
 
       - name: Run go vet, tests, and govulncheck
