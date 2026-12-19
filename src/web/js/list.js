@@ -293,9 +293,10 @@ export async function render(main, { app }) {
     const rows = page.map((h) => {
       const w = h.weather;
       const ph = h.photos[0];
+      const dur = fmtDuration(durationMin(h));
       return html`<tr data-id="${h.id}">
         ${anon ? '' : html`<td>${ph ? html`<img class="tthumb" src="/photos/${ph.id}/small" alt="" loading="lazy" width="56" height="42">` : ''}</td>`}
-        <td><a href="/h/${h.id}" data-link>${fmtDate(h.harvestedAt)}</a><br><span class="muted">${fmtTime(h.harvestedAt)}</span></td>
+        <td><a href="/h/${h.id}" data-link>${fmtDate(h.harvestedAt)}</a><br><span class="muted">${fmtTime(h.harvestedAt)}${dur ? ` · ${dur}` : ''}</span></td>
         <td class="what wrap">${titleOf(h)} ${h.noHarvest ? raw('<span class="noharv">No harvest</span>') : ''} ${h.notRecovered ? raw('<span class="unrec">Not recovered</span>') : ''} ${h.isSample ? raw('<span class="sample">sample</span>') : ''}</td>
         <td>${shooterOf(h)}${h.hunters.length > 1 ? ` +${h.hunters.length - 1}` : ''}</td>
         ${anon ? '' : html`<td class="wrap">${placeOf(h)}</td>
@@ -429,7 +430,8 @@ export function card(h, anon) {
         ${w.tempF != null ? html`<span>${icon('temp')}${num(w.tempF)}°F</span>` : ''}
         ${w.windMph != null ? html`<span>${windArrow(w.windDir)}${compass(w.windDir)} ${num(w.windMph)}</span>` : ''}
         ${w.moonName ? html`<span>${moonSvg(w.moonPhase)}${w.moonIllum}%</span>` : ''}
-        <span class="muted">${fmtTime(h.harvestedAt)}${dur ? ` · ${dur}` : ''}</span>
+        <span class="muted">${fmtTime(h.harvestedAt)}</span>
+        ${dur ? html`<span class="muted card-dur">${dur}</span>` : ''}
         ${h.noHarvest ? raw('<span class="noharv">no harvest</span>') : ''}
         ${h.notRecovered ? raw('<span class="unrec">not recovered</span>') : ''}
         ${h.isSample ? raw('<span class="sample">sample</span>') : ''}

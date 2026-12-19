@@ -44,7 +44,7 @@ async function overview(main, app) {
       has its name, or when they have no stand and are within 100 m of it.</p>
     <section class="panel"><h2>Map</h2><div class="wpmap" id="pmap" role="region" aria-label="Map of the stands and places"></div></section>
     <section class="panel"><h2>${num(list.length)} places</h2>
-      <div class="tablewrap"><table class="log places"><thead><tr><th scope="col">Place</th><th scope="col">Harvests</th>
+      <div class="tablewrap placeswrap"><table class="log places"><thead><tr><th scope="col">Place</th><th scope="col">Harvests</th>
         <th scope="col">Sits</th><th scope="col">Seen</th><th scope="col">Last</th></tr></thead><tbody>
         ${list.map((p) => html`<tr><td><a href="${placeHref(p.stand)}" data-link>${p.stand}</a>${p.landmark ? html` <span class="hint">landmark</span>` : ''}</td>
           <td class="num">${num(p.harvests)}</td><td class="num">${num(p.sits)}</td><td class="num">${num(p.seen)}</td><td>${p.last ? fmtDate(p.last) : ''}</td></tr>`)}

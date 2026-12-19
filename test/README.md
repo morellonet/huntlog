@@ -9,6 +9,7 @@ End-to-end Playwright tests for hunt entry forms, offline outbox sync over weak/
 - `unrecovered.mjs <base> <user:pass>`: recovered and unrecovered entries with `Shot and recovery` map pins, markers, Log/Stats exclusions, Recovery filter, anonymous redaction, and edit toggle.
 - `no-harvest.mjs <base> <user:pass>`: no-harvest sits, sightings, Stand scorecard, wind effectiveness, offline outbox sync, and anonymous redaction.
 - `share.mjs <base> <rw user:pass> <ro user:pass>`: share summary formatting unit checks, RBAC visibility (`ro`/`rw` vs anonymous), desktop preview/clipboard sheet + OS share fallback, mobile native `navigator.share` + fallback, and WCAG 2.2 AA `axe-core` accessibility checks.
+- `mobile-layout.mjs <base> <user:pass>`: cross-engine (`webkit` + `chromium`) layout geometry & non-truncation checks across `320×568`, `375×812`, `390×844`, and `1280×800` for `.sit-dur`, native date/time inputs, sighting details, filter dates, log cards/table, `/places` mobile visibility, `/place` & `/stats` KPIs, and mobile WCAG 2.2 AA `axe-core`.
 - `autocomplete.mjs <base> <user:pass>`: waypoint browsing without GPS, mid-string/multi-word matching, keyboard navigation, recent-entry pills, offline autocomplete, and anonymous privacy.
 - `a11y.mjs <base> <paths> [user:pass]`: axe-core (WCAG 2.2 AA) in phone, phone-dark, and desktop viewports, plus horizontal-scroll check.
 - `dragdrop.mjs`: desktop drag-and-drop onto the photo drop zone, headings, and log page.
