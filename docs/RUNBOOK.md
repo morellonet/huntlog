@@ -138,6 +138,10 @@ To restore onto a new machine:
 3. Validate with `./restore-test .` (optional) and start with `docker compose up -d`.
 4. Update `BASE_URL` and OAuth redirect URLs if the hostname changed.
 
+### Self-Service Full Data Export ("Takeout" ZIP)
+
+Any logged-in `ro` or `rw` user can open **Export → Full archive (Takeout ZIP)** from the Log toolbar (`GET /api/export/takeout`) to download a portable `huntlog-takeout-YYYY-MM-DD.zip` package containing `manifest.json` (with SHA-256 checksums), `summary/` (`hunts.csv`, `sightings.csv`, `bag_and_catch.csv`, `hunts.gpx`, `hunts.geojson`), `metadata/` (`property.json`, `hunters.json`/`csv`, `places.json`/`csv`, `waypoints.json`/`gpx`/`geojson`, `stand_winds.json`), and per-season `hunts/<season>/<entry>/` folders (`entry.json`, `entry.md`, `weather-hourly.json`, `track.geojson`, and full-resolution EXIF-stripped JPEG photos). Passwords, OAuth keys, and session secrets are never included.
+
 ---
 
 ## 7. Troubleshooting

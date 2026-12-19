@@ -63,6 +63,9 @@ export async function render(main, { app }) {
           <p class="hint">The entries shown (with these filters):</p>
           <button type="button" class="btn small" data-export="csv">Spreadsheet (CSV)</button>
           <button type="button" class="btn small" data-export="gpx">onX waypoints (GPX)</button>
+          <hr class="menu-sep">
+          <p class="hint">Everything in this log (with photos):</p>
+          <button type="button" class="btn small primary" data-export="takeout">Full archive (Takeout ZIP)</button>
         </div>
       </details>` : ''}
     </div>
@@ -194,6 +197,13 @@ export async function render(main, { app }) {
 
   // Export the entries the filters show (loaded on demand; works offline).
   $$('[data-export]', main).forEach((b) => (b.onclick = async () => {
+    const details = b.closest('details');
+    if (b.dataset.export === 'takeout') {
+      details.open = false;
+      const t = await import('./takeout.js');
+      t.openTakeoutSheet({ triggerEl: details.querySelector('summary') });
+      return;
+    }
     const shownNow = sorted(hunts.filter((h) => matches(h, f)));
     const ex = await import('./export.js');
     if (b.dataset.export === 'csv') {
@@ -202,7 +212,7 @@ export async function render(main, { app }) {
       const r = ex.exportGPX(shownNow);
       toast(`Exported ${r.written} entries as waypoints${r.skipped ? ` (${r.skipped} without a location left out)` : ''}. In the onX Web Map: My Content, Import.`);
     }
-    b.closest('details').open = false;
+    details.open = false;
   }));
 
   const update = (next, { keepPage } = {}) => {

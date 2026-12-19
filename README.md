@@ -158,7 +158,7 @@ anonymous               -                                              ro
 ```
 
 - `rw` users can add, edit, delete entries, upload photos, and import waypoints.
-- `ro` users can view, search, sort, filter, view Places/Stats, and export CSV/GPX.
+- `ro` users can view, search, sort, filter, view Places/Stats, and export CSV, GPX, or a full Takeout ZIP archive.
 - `anonymous - ro` grants guest read access while automatically stripping photos, weights/trophy measurements, exact coordinates, maps, stand names, authors, and no-harvest entries. Remove this line to require login everywhere.
 
 ---

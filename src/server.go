@@ -30,12 +30,13 @@ import (
 var webRoot embed.FS
 
 type server struct {
-	cfg     *config
-	db      *sql.DB
-	auth    *authService
-	wx      *weatherService
-	geo     *geocoder
-	dataGen atomic.Int64 // bumped when background jobs change entries
+	cfg        *config
+	db         *sql.DB
+	auth       *authService
+	wx         *weatherService
+	geo        *geocoder
+	dataGen    atomic.Int64 // bumped when background jobs change entries
+	takeoutSem chan struct{}
 
 	web      fs.FS
 	assetVer string
@@ -46,7 +47,7 @@ type server struct {
 
 func newServer(cfg *config, db *sql.DB) (*server, error) {
 	client := &http.Client{Timeout: 20 * time.Second}
-	s := &server{cfg: cfg, db: db}
+	s := &server{cfg: cfg, db: db, takeoutSem: make(chan struct{}, 2)}
 	s.auth = &authService{cfg: cfg, users: newUsers(cfg.UsersFile), limits: &loginLimiter{hits: map[string][]time.Time{}}}
 	s.wx = &weatherService{cfg: cfg, db: db, client: client}
 	s.geo = &geocoder{db: db, ws: s.wx}
@@ -112,6 +113,8 @@ func (s *server) routes() http.Handler {
 	mux.Handle("GET /api/suggest", member(s.handleSuggest))
 	mux.Handle("GET /api/today", viewer(s.handleToday))
 	mux.Handle("GET /api/waypoints", member(s.handleWaypoints))
+	mux.Handle("GET /api/export/takeout/summary", member(s.handleTakeoutSummary))
+	mux.Handle("GET /api/export/takeout", member(s.handleTakeout))
 	mux.Handle("POST /api/waypoints/import", writer(s.handleWaypointImport))
 	mux.Handle("DELETE /api/waypoints/{id}", writer(s.handleWaypointDelete))
 	mux.HandleFunc("POST /auth/login", s.auth.handleLogin)

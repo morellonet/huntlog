@@ -287,6 +287,20 @@ table.log a { text-decoration: none; }
 }
 .sharesheet .share-preview:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .sharesheet .sheet-foot { margin-top: 10px; flex-wrap: wrap; }
+.takeoutsheet .hint { margin: 0 0 10px; }
+.takeout-body { display: grid; gap: 10px; margin-bottom: 14px; }
+.takeout-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.takeout-stats > div { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px; min-width: 0; }
+.takeout-stats b { display: block; font-size: 1.25rem; line-height: 1.2; overflow-wrap: anywhere; }
+.takeout-stats span { display: block; font-size: .8125rem; color: var(--muted); }
+.takeout-check { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: .9375rem; font-weight: 500; cursor: pointer; }
+.takeout-check input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+.takeout-formats { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; margin-bottom: 12px; }
+.takeout-formats h3 { font-size: .9375rem; margin-bottom: 6px; }
+.takeout-formats ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: .875rem; color: var(--muted); }
+.takeout-formats code { font-size: .8125rem; color: var(--text); }
+.takeoutsheet .sheet-foot { margin-top: 10px; flex-wrap: wrap; }
+.takeoutsheet a[aria-disabled="true"] { opacity: .5; pointer-events: none; }
 
 /* --- forms ---------------------------------------------------------------- */
 .form { display: grid; gap: 16px; }
@@ -475,6 +489,7 @@ table.places td a { display: inline-flex; align-items: center; min-height: 28px;
 .exportmenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; display: grid; gap: 8px; min-width: 220px;
   padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
 .exportmenu .hint { margin: 0; }
+.menu-sep { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .wpform .filelbl { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: .9375rem; }
 .wpform .check { display: inline-flex; gap: 6px; align-items: center; font-size: .9375rem; }
 .wpnote { margin: 12px 0 0; font-weight: 600; }
