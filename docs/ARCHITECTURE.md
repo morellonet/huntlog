@@ -73,10 +73,10 @@ sequenceDiagram
     Form->>API: POST /api/photos + POST /api/hunts (clientId)
     API-->>Form: 201 Created (idempotent by clientId)
     Form->>IDB: Remove uploaded item
-  else Offline or slow signal (&gt; 6 s)
+  else Offline or slow signal (over 6 s)
     Form-->>User: Navigate to Log immediately ("Waiting to upload ↑1")
     Note over IDB,SW: Retries on reconnect, app open, focus, 5/10/20/40s backoff, or Background Sync
-    SW->>API: Upload 1280px photo first on weak signal (&lt; 300 kbit/s / 2G / 3G)
+    SW->>API: Upload 1280px photo first on weak signal (under 300 kbit/s / 2G / 3G)
     API-->>SW: 201 PhotoRef
     SW->>API: POST /api/hunts (clientId)
     API-->>SW: 200/201 Hunt (deduplicated via clientId)
@@ -106,7 +106,7 @@ sequenceDiagram
   Client->>Proxy: Request + Session Cookie (hl_sess)
   Proxy->>Auth: Forward + X-Real-IP
   Auth->>Auth: Validate peer IP against TRUSTED_PROXIES
-  Auth->>Users: Check file mtime (2 s throttle); reload if changed
+  Auth->>Users: Check file mtime (2 s throttle), reload if changed
   alt Valid HMAC-SHA256 session & user still enabled/provider allowed
     Auth->>Redact: Attach Principal (rw or ro)
     Redact-->>Client: Full entries, photos, coordinates, waypoints
