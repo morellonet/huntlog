@@ -235,7 +235,7 @@ html, body { overflow-x: clip; }
 .more { display: flex; justify-content: center; padding: 16px; }
 
 /* --- log: table (wide screens) ---------------------------------------------- */
-.tablewrap { display: none; }
+.tablewrap { display: none; position: relative; }
 .tablewrap.placeswrap { display: block; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); box-shadow: var(--shadow); }
 @media (min-width: 960px) {
   .cards { display: none; }
@@ -256,7 +256,8 @@ table.log th button:hover { color: var(--accent); }
 table.log tbody tr { cursor: pointer; }
 table.log tbody tr:hover { background: var(--surface-2); }
 table.log td.num { font-variant-numeric: tabular-nums; }
-table.log .tthumb { width: 56px; height: 42px; object-fit: cover; border-radius: 4px; background: var(--surface-2); }
+table.log th.tthumb-col, table.log td.tthumb-col { width: 76px; min-width: 76px; }
+table.log .tthumb { width: 56px; min-width: 56px; max-width: none; height: 42px; object-fit: cover; border-radius: 4px; background: var(--surface-2); }
 table.log td.what { font-weight: 700; }
 table.log td.what .unrec, table.log td.what .noharv { display: block; width: fit-content; margin-top: 2px; border: 0; background: none; padding: 0; font-size: .8125rem; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); }
 table.log td.wrap { white-space: normal; min-width: 120px; max-width: 220px; }

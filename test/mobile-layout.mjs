@@ -342,6 +342,96 @@ try {
     await dpage.waitForSelector(`tr[data-id="${entryA.id}"]`, { timeout: 15000 });
     const rowText = await dpage.textContent(`tr[data-id="${entryA.id}"]`);
     rec(`${engineName} desktop: log table includes 2h 51m duration`, rowText.includes('2h 51m'), rowText.slice(0, 80));
+
+    // Photo thumbnail regression across 1024x800 and 1280x800 when toggling Hide no-harvest.
+    const waitAndCheckThumbs = async (expectNoHarvRows) => {
+      await dpage.waitForSelector('table.log tbody tr img.tthumb', { timeout: 15000 });
+      // Scroll the first photo row into view so lazy-loaded thumbnails decode in WebKit even
+      // when earlier tests inserted photo-less entries at the top of the table.
+      await dpage.evaluate(() => {
+        document.querySelector('table.log tbody tr img.tthumb')?.scrollIntoView({ block: 'center' });
+      });
+      await dpage.waitForFunction(() => {
+        const imgs = [...document.querySelectorAll('table.log tbody tr img.tthumb')];
+        return imgs.length > 0 && imgs.slice(0, 3).every((img) => img.complete && img.naturalWidth > 0);
+      }, null, { timeout: 15000 });
+
+      const res = await dpage.evaluate(({ idA, idB, expectNoHarv }) => {
+        const rows = [...document.querySelectorAll('table.log tbody tr')];
+        const imgs = [...document.querySelectorAll('table.log tbody tr img.tthumb')].slice(0, 10);
+        const badImgs = [];
+        imgs.forEach((img, idx) => {
+          const r = img.getBoundingClientRect();
+          const td = img.closest('td.tthumb-col');
+          const tdr = td ? td.getBoundingClientRect() : null;
+          const needLoaded = idx < 3;
+          if ((needLoaded && (!img.complete || img.naturalWidth <= 0)) || r.width < 55 || r.width > 57 || r.height < 41 || r.height > 43 || !tdr || tdr.width < 75) {
+            badImgs.push({
+              src: img.getAttribute('src'),
+              complete: img.complete,
+              natW: img.naturalWidth,
+              w: Math.round(r.width * 10) / 10,
+              h: Math.round(r.height * 10) / 10,
+              tdW: tdr ? Math.round(tdr.width * 10) / 10 : null,
+            });
+          }
+        });
+        const rowA = document.querySelector(`table.log tbody tr[data-id="${idA}"]`);
+        const rowB = document.querySelector(`table.log tbody tr[data-id="${idB}"]`);
+        const noHarvCheck = [rowA, rowB].map((tr, i) => {
+          if (!tr) return { idx: i, present: false };
+          const td = tr.querySelector('td.tthumb-col');
+          const tdr = td ? td.getBoundingClientRect() : null;
+          return {
+            idx: i,
+            present: true,
+            hasImg: !!tr.querySelector('td.tthumb-col img'),
+            tdW: tdr ? Math.round(tdr.width * 10) / 10 : null,
+          };
+        });
+        const noHarvOk = expectNoHarv
+          ? noHarvCheck.every((x) => x.present && !x.hasImg && x.tdW >= 75)
+          : noHarvCheck.every((x) => !x.present);
+        return { rows: rows.length, checkedImgs: imgs.length, badImgs, noHarvCheck, noHarvOk };
+      }, { idA: entryA.id, idB: entryB.id, expectNoHarv: expectNoHarvRows });
+
+      await dpage.evaluate(() => {
+        const tw = document.querySelector('.tablewrap');
+        if (tw) tw.scrollTop = 0;
+        window.scrollTo(0, 0);
+      });
+      return res;
+    };
+
+    for (const vp of [{ name: '1024x800', width: 1024, height: 800 }, { name: '1280x800', width: 1280, height: 800 }]) {
+      await dpage.setViewportSize({ width: vp.width, height: vp.height });
+      await dpage.goto(`${base}/`);
+
+      const beforeRes = await waitAndCheckThumbs(false);
+      rec(
+        `${engineName} desktop ${vp.name}: thumbnails 56x42 with Hide no-harvest ON`,
+        beforeRes.checkedImgs > 0 && beforeRes.badImgs.length === 0 && beforeRes.noHarvOk,
+        JSON.stringify(beforeRes)
+      );
+
+      await dpage.click('#toggle-nh');
+      await dpage.waitForSelector(`table.log tbody tr[data-id="${entryA.id}"]`, { timeout: 10000 });
+      const afterOffRes = await waitAndCheckThumbs(true);
+      rec(
+        `${engineName} desktop ${vp.name}: thumbnails stay 56x42 & no-harvest rows empty with Hide no-harvest OFF`,
+        afterOffRes.checkedImgs > 0 && afterOffRes.badImgs.length === 0 && afterOffRes.noHarvOk,
+        JSON.stringify(afterOffRes)
+      );
+
+      await dpage.click('#toggle-nh');
+      await dpage.waitForFunction((idA) => !document.querySelector(`table.log tbody tr[data-id="${idA}"]`), entryA.id, { timeout: 10000 });
+      const afterOnRes = await waitAndCheckThumbs(false);
+      rec(
+        `${engineName} desktop ${vp.name}: thumbnails stay 56x42 after Hide no-harvest ON again`,
+        afterOnRes.checkedImgs > 0 && afterOnRes.badImgs.length === 0 && afterOnRes.noHarvOk,
+        JSON.stringify(afterOnRes)
+      );
+    }
     await dctx.close();
 
     // 9. WCAG 2.2 AA axe-core checks on Chromium mobile (light + dark) for edit & /places
