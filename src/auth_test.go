@@ -265,11 +265,11 @@ gonly@example.com          google         rw
 	handler.ServeHTTP(meRec, meReq)
 	var me map[string]any
 	json.NewDecoder(meRec.Body).Decode(&me)
-	if me["canWrite"] != false || me["appleEnabled"] != true {
+	if me["canWrite"] != false || me["canAdmin"] != false || me["appleEnabled"] != true {
 		t.Fatalf("ro /api/me: %+v", me)
 	}
 	uMap := me["user"].(map[string]any)
-	if uMap["via"] != "apple" || uMap["role"] != "ro" {
+	if uMap["via"] != "apple" || uMap["role"] != "reader" {
 		t.Fatalf("ro principal: %+v", uMap)
 	}
 	wrReq := httptest.NewRequest("POST", "/api/hunts", bytes.NewBufferString(`{}`))
@@ -470,11 +470,11 @@ aonly@example.com        apple          rw
 	handler.ServeHTTP(meRec, meReq)
 	var me map[string]any
 	json.NewDecoder(meRec.Body).Decode(&me)
-	if me["canWrite"] != false || me["googleEnabled"] != true {
+	if me["canWrite"] != false || me["canAdmin"] != false || me["googleEnabled"] != true {
 		t.Fatalf("ro /api/me: %+v", me)
 	}
 	uMap := me["user"].(map[string]any)
-	if uMap["via"] != "google" || uMap["role"] != "ro" {
+	if uMap["via"] != "google" || uMap["role"] != "reader" {
 		t.Fatalf("ro principal: %+v", uMap)
 	}
 	wrReq := httptest.NewRequest("POST", "/api/hunts", bytes.NewBufferString(`{}`))

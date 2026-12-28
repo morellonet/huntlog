@@ -33,7 +33,7 @@ services:
       - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
     volumes:
       - ./data:/data
-      - ./config:/config:ro
+      - ./config:/config
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,uid=${PUID:-65532},gid=${PGID:-65532},mode=1700,size=128m
     read_only: true

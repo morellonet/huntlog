@@ -106,7 +106,7 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
-  if (url.pathname.startsWith('/api/export/')) return;
+  if (url.pathname.startsWith('/api/export/') || url.pathname.startsWith('/api/admin/')) return;
 
   if (req.mode === 'navigate') {
     // Network first so a new version arrives, but only briefly: the shell is cached.

@@ -32,6 +32,7 @@ type config struct {
 	Listen          string
 	DataDir         string
 	UsersFile       string
+	AuditLogFile    string
 	BaseURL         string
 	SessionKey      []byte
 	GoogleID        string
@@ -92,10 +93,11 @@ func loadAppleKey(path, inline string) (*ecdsa.PrivateKey, error) {
 
 func loadConfig() (*config, error) {
 	c := &config{
-		Listen:       env("LISTEN", ":8080"),
-		DataDir:      env("DATA_DIR", "/data"),
-		UsersFile:    env("USERS_FILE", "/config/users.txt"),
-		BaseURL:      strings.TrimRight(env("BASE_URL", "http://localhost:8080"), "/"),
+		Listen:          env("LISTEN", ":8080"),
+		DataDir:         env("DATA_DIR", "/data"),
+		UsersFile:       env("USERS_FILE", "/config/users.txt"),
+		AuditLogFile:    os.Getenv("AUDIT_LOG_FILE"),
+		BaseURL:         strings.TrimRight(env("BASE_URL", "http://localhost:8080"), "/"),
 		GoogleID:     os.Getenv("GOOGLE_CLIENT_ID"),
 		GoogleSecret: os.Getenv("GOOGLE_CLIENT_SECRET"),
 		AppleID:      os.Getenv("APPLE_CLIENT_ID"),

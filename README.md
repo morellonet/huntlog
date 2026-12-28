@@ -21,7 +21,7 @@ Hunt Log compiles into a single static Go binary with an embedded progressive we
 - **Shot & recovery tracking:** Map pins for shooting position, hit, last blood, and recovery location, plus **Not recovered** tracking and exclusions from harvest tallies.
 - **No-harvest sits & sightings:** Log hunt windows, animals seen (not shot), and reasons passed; view Stand scorecards and **All sits & movement** in Stats.
 - **One-tap hunt sharing:** Logged-in users can share formatted emoji summaries (hunter, stand, date/time window, harvest/outcome details, sightings, weather & moon phase, and direct link) via the native mobile share sheet or a desktop preview dialog with one-click clipboard copy.
-- **RBAC, OAuth & privacy redaction:** File-backed `config/users.txt` (`rw` / `ro`, hot-reloaded in ~2 s) with optional Google Sign-In, Sign in with Apple, and an optional `anonymous` guest mode that redacts photos, measurements, coordinates, maps, stand names, authors, and no-harvest sits.
+- **RBAC, Admin Settings, OAuth & Audit Log:** File-backed `config/users.txt` with three roles (`admin`, `writer`, `reader`, plus legacy `rw`/`ro` aliases), hot-reloaded in ~2 s and manageable live in the admin-only **Settings** UI with immediate effect. Includes auth provider availability indicators with setup docs links, optional Google Sign-In and Sign in with Apple, an optional `anonymous` redacted guest mode, and an admin-only append-only JSONL audit log (`/data/audit.log`, rotated automatically) covering user management, authentication events, and hunt/photo/waypoint CRUD operations.
 
 ---
 
@@ -62,7 +62,8 @@ flowchart LR
     App["Static Go Binary<br/>(Embedded SPA + API + 5m Enrichment)"]
     DB[("SQLite WAL<br/>(/data/huntlog.db)")]
     Photos[("5-Size JPEGs<br/>(/data/photos/)")]
-    Users["config/users.txt (ro)"]
+    Users["config/users.txt"]
+    Audit[("Audit Log<br/>(/data/audit.log)")]
   end
 
   Ext["Open-Meteo · Nominatim<br/>Map Tiles · Google / Apple OAuth"]
@@ -72,7 +73,8 @@ flowchart LR
   Proxy <-->|"HTTP :8080 (TRUSTED_PROXIES)"| App
   App <--> DB
   App <--> Photos
-  Users --> App
+  App <--> Audit
+  Users <--> App
   App <--> Ext
   Auto -.->|"Nightly Snapshot & Healthcheck"| HL
 ```
@@ -150,16 +152,18 @@ Every nightly build runs `go vet`, `go test -race`, and `govulncheck`, builds ag
 ### Users (`config/users.txt`)
 
 ```text
-# name                  password | google | apple | google,apple | -   role   [disabled]
-alice                   s3cret-pass                                    rw
-bob                     another-pass                                   ro
-hunter@example.com      google,apple                                   rw
-anonymous               -                                              ro
+# name                  password | google | apple | google,apple | -   role     [disabled]
+alice                   s3cret-pass                                    admin
+charlie                 writer-pass                                    writer
+bob                     another-pass                                   reader
+hunter@example.com      google,apple                                   writer
+anonymous               -                                              reader
 ```
 
-- `rw` users can add, edit, delete entries, upload photos, and import waypoints.
-- `ro` users can view, search, sort, filter, view Places/Stats, and export CSV, GPX, or a full Takeout ZIP archive.
-- `anonymous - ro` grants guest read access while automatically stripping photos, weights/trophy measurements, exact coordinates, maps, stand names, authors, and no-harvest entries. Remove this line to require login everywhere.
+- `admin` users have full read/write access plus **Settings** (`/settings`) for live user management (persisted directly to `config/users.txt` with immediate effect) and the admin-only **Audit Log** (`/data/audit.log`).
+- `writer` users (legacy alias `rw`) can add, edit, delete entries, upload photos, and import/delete waypoints, without user management or audit log access.
+- `reader` users (legacy alias `ro`) can view, search, sort, filter, view Places/Stats, and export CSV, GPX, or a full Takeout ZIP archive.
+- `anonymous - reader` grants guest read access while automatically stripping photos, weights/trophy measurements, exact coordinates, maps, stand names, authors, and no-harvest entries. Toggle it in **Settings** or remove/disable the line to require login everywhere.
 
 ---
 

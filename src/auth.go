@@ -34,12 +34,18 @@ const (
 // Principal is who is making a request.
 type Principal struct {
 	Name      string `json:"name"`
-	Role      string `json:"role"` // rw | ro
+	Role      string `json:"role"` // admin | writer | reader
 	Via       string `json:"via"`  // password | google | apple | anonymous
 	Anonymous bool   `json:"anonymous"`
 }
 
-func (p *Principal) CanWrite() bool { return p != nil && p.Role == "rw" && !p.Anonymous }
+func (p *Principal) CanWrite() bool {
+	return p != nil && !p.Anonymous && (p.Role == roleAdmin || p.Role == roleWriter)
+}
+
+func (p *Principal) IsAdmin() bool {
+	return p != nil && !p.Anonymous && p.Role == roleAdmin
+}
 
 type ctxKey int
 
@@ -61,6 +67,7 @@ type sessionClaims struct {
 type authService struct {
 	cfg            *config
 	users          *Users
+	audit          *auditLogger
 	limits         *loginLimiter
 	googleTokenURL string // overridable in tests; defaults to defaultGoogleTokenURL
 	appleTokenURL  string // overridable in tests; defaults to defaultAppleTokenURL
@@ -135,7 +142,7 @@ func (a *authService) middleware(next http.Handler) http.Handler {
 			}
 		}
 		if p == nil && set.anonymous {
-			p = &Principal{Name: "Guest", Role: "ro", Via: "anonymous", Anonymous: true}
+			p = &Principal{Name: "Guest", Role: roleReader, Via: "anonymous", Anonymous: true}
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
 	})
@@ -220,24 +227,59 @@ func (a *authService) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad request")
 		return
 	}
-	acct := "account:" + strings.ToLower(strings.TrimSpace(in.Name))
+	trimmedName := strings.TrimSpace(in.Name)
+	acct := "account:" + strings.ToLower(trimmedName)
 	if a.limits.blocked("ip:"+ip, failsPerAddress) || a.limits.blocked(acct, failsPerAccount) {
+		a.audit.LogRequest(r, AuditEvent{
+			Category: "auth",
+			Action:   "auth.login_blocked",
+			Outcome:  "denied",
+			Actor:    AuditActor{Name: trimmedName, Via: "password"},
+			Target:   &AuditTarget{Type: "user", ID: trimmedName, Label: trimmedName},
+			Summary:  fmt.Sprintf("Rate-limited login attempt for %q from %s", trimmedName, ip),
+		})
 		writeErr(w, http.StatusTooManyRequests, "Too many failed logins. Try again in 15 minutes.")
 		return
 	}
-	u := a.users.current().lookup(strings.TrimSpace(in.Name))
+	u := a.users.current().lookup(trimmedName)
 	if u == nil || u.oauthOnly() || subtle.ConstantTimeCompare([]byte(u.Secret), []byte(in.Password)) != 1 {
 		a.limits.fail("ip:"+ip, acct)
 		log.Printf("auth: failed login for %q from %s", in.Name, ip)
+		a.audit.LogRequest(r, AuditEvent{
+			Category: "auth",
+			Action:   "auth.login_failed",
+			Outcome:  "failure",
+			Actor:    AuditActor{Name: trimmedName, Via: "password"},
+			Target:   &AuditTarget{Type: "user", ID: trimmedName, Label: trimmedName},
+			Summary:  fmt.Sprintf("Failed password login for %q from %s", trimmedName, ip),
+		})
 		writeErr(w, http.StatusUnauthorized, "Wrong name or password.")
 		return
 	}
 	a.setSession(w, u, "password")
 	log.Printf("auth: %s logged in from %s", u.Name, ip)
+	a.audit.LogRequest(r, AuditEvent{
+		Category: "auth",
+		Action:   "auth.login",
+		Outcome:  "success",
+		Actor:    AuditActor{Name: u.Name, Role: u.Role, Via: "password"},
+		Target:   &AuditTarget{Type: "user", ID: u.Name, Label: u.Name},
+		Summary:  fmt.Sprintf("%s logged in with password", u.Name),
+	})
 	writeJSON(w, map[string]string{"name": u.Name, "role": u.Role})
 }
 
 func (a *authService) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if p := principalFrom(r); p != nil && !p.Anonymous {
+		a.audit.LogRequest(r, AuditEvent{
+			Category: "auth",
+			Action:   "auth.logout",
+			Outcome:  "success",
+			Actor:    auditActorFrom(p),
+			Target:   &AuditTarget{Type: "user", ID: p.Name, Label: p.Name},
+			Summary:  fmt.Sprintf("%s logged out", p.Name),
+		})
+	}
 	a.clearCookie(w, sessionCookie)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -287,6 +329,14 @@ func (a *authService) handleGoogleStart(w http.ResponseWriter, r *http.Request) 
 func (a *authService) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 	fail := func(code string, err error) {
 		log.Printf("auth: google login failed (%s): %v", code, err)
+		a.audit.LogRequest(r, AuditEvent{
+			Category: "auth",
+			Action:   "auth.oauth_failed",
+			Outcome:  "failure",
+			Actor:    AuditActor{Name: "unauthenticated", Via: "google"},
+			Summary:  fmt.Sprintf("Google login failed (%s): %v", code, err),
+			Details:  map[string]any{"provider": "google", "code": code, "reason": err.Error()},
+		})
 		a.clearCookie(w, oauthCookie)
 		http.Redirect(w, r, "/login?error="+code, http.StatusFound)
 	}
@@ -335,6 +385,14 @@ func (a *authService) handleGoogleCallback(w http.ResponseWriter, r *http.Reques
 	a.clearCookie(w, oauthCookie)
 	a.setSession(w, u, "google")
 	log.Printf("auth: %s logged in with Google from %s", u.Name, clientIP(r))
+	a.audit.LogRequest(r, AuditEvent{
+		Category: "auth",
+		Action:   "auth.login",
+		Outcome:  "success",
+		Actor:    AuditActor{Name: u.Name, Role: u.Role, Via: "google"},
+		Target:   &AuditTarget{Type: "user", ID: u.Name, Label: u.Name},
+		Summary:  fmt.Sprintf("%s logged in with Google", u.Name),
+	})
 	// loggedin tells the app to drop the phone's cached copies (taken while
 	// logged out) before it shows anything.
 	sep := "?"
@@ -483,6 +541,14 @@ func (a *authService) handleAppleStart(w http.ResponseWriter, r *http.Request) {
 func (a *authService) handleAppleCallback(w http.ResponseWriter, r *http.Request) {
 	fail := func(code string, err error) {
 		log.Printf("auth: apple login failed (%s): %v", code, err)
+		a.audit.LogRequest(r, AuditEvent{
+			Category: "auth",
+			Action:   "auth.oauth_failed",
+			Outcome:  "failure",
+			Actor:    AuditActor{Name: "unauthenticated", Via: "apple"},
+			Summary:  fmt.Sprintf("Apple login failed (%s): %v", code, err),
+			Details:  map[string]any{"provider": "apple", "code": code, "reason": err.Error()},
+		})
 		a.clearCookieAt(w, appleOAuthCookie, "/auth/apple", a.appleCookieSameSite())
 		http.Redirect(w, r, "/login?error="+code, http.StatusSeeOther)
 	}
@@ -535,6 +601,14 @@ func (a *authService) handleAppleCallback(w http.ResponseWriter, r *http.Request
 	a.clearCookieAt(w, appleOAuthCookie, "/auth/apple", a.appleCookieSameSite())
 	a.setSession(w, u, "apple")
 	log.Printf("auth: %s logged in with Apple from %s", u.Name, clientIP(r))
+	a.audit.LogRequest(r, AuditEvent{
+		Category: "auth",
+		Action:   "auth.login",
+		Outcome:  "success",
+		Actor:    AuditActor{Name: u.Name, Role: u.Role, Via: "apple"},
+		Target:   &AuditTarget{Type: "user", ID: u.Name, Label: u.Name},
+		Summary:  fmt.Sprintf("%s logged in with Apple", u.Name),
+	})
 	sep := "?"
 	if strings.Contains(st.Next, "?") {
 		sep = "&"

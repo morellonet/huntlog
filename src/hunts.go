@@ -854,8 +854,10 @@ func (s *server) saveHunt(w http.ResponseWriter, r *http.Request, id int64) {
 		writeErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	var before *Hunt
 	if id != 0 {
 		in.ClientID = "" // only new entries carry one
+		before, _ = getHunt(r.Context(), s.db, id, false)
 	} else if existing := s.huntByClientID(r, in.ClientID); existing != nil {
 		writeJSON(w, existing) // a retry of an upload that already arrived
 		return
@@ -891,8 +893,39 @@ func (s *server) saveHunt(w http.ResponseWriter, r *http.Request, id int64) {
 		serverErr(w, err)
 		return
 	}
+	idStr := strconv.FormatInt(newID, 10)
 	if id == 0 {
+		details := map[string]any{"hunt": huntAuditSnapshot(h)}
+		if in.ClientID != "" {
+			details["clientId"] = in.ClientID
+		}
+		s.audit.LogRequest(r, AuditEvent{
+			Category: "hunt",
+			Action:   "hunt.create",
+			Outcome:  "success",
+			Target:   &AuditTarget{Type: "hunt", ID: idStr, Label: huntAuditLabel(h)},
+			Summary:  fmt.Sprintf("Created hunt #%d (%s)", newID, huntAuditLabel(h)),
+			Details:  details,
+		})
 		w.WriteHeader(http.StatusCreated)
+	} else {
+		changed, beforeDiff, afterDiff := diffHunts(before, h)
+		summary := fmt.Sprintf("Updated hunt #%d (%s)", newID, huntAuditLabel(h))
+		if len(changed) > 0 {
+			summary = fmt.Sprintf("Updated hunt #%d (%s): changed %s", newID, huntAuditLabel(h), strings.Join(changed, ", "))
+		}
+		s.audit.LogRequest(r, AuditEvent{
+			Category: "hunt",
+			Action:   "hunt.update",
+			Outcome:  "success",
+			Target:   &AuditTarget{Type: "hunt", ID: idStr, Label: huntAuditLabel(h)},
+			Summary:  summary,
+			Details: map[string]any{
+				"changedFields": changed,
+				"before":        beforeDiff,
+				"after":         afterDiff,
+			},
+		})
 	}
 	writeJSON(w, h)
 }
@@ -1026,9 +1059,21 @@ func (s *server) handleDelete(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	before, _ := getHunt(r.Context(), s.db, id, false)
 	if err := deleteHunts(r.Context(), s.db, s.cfg.DataDir, "WHERE id = ?", id); err != nil {
 		serverErr(w, err)
 		return
+	}
+	if before != nil {
+		idStr := strconv.FormatInt(id, 10)
+		s.audit.LogRequest(r, AuditEvent{
+			Category: "hunt",
+			Action:   "hunt.delete",
+			Outcome:  "success",
+			Target:   &AuditTarget{Type: "hunt", ID: idStr, Label: huntAuditLabel(before)},
+			Summary:  fmt.Sprintf("Deleted hunt #%d (%s)", id, huntAuditLabel(before)),
+			Details:  map[string]any{"hunt": huntAuditSnapshot(before)},
+		})
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

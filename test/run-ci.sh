@@ -24,7 +24,7 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$SCRATCH/data" "$SCRATCH/config"
-printf 'testrw rw-pass-123 rw\ntestro ro-pass-123 ro\nanonymous - ro\n' > "$SCRATCH/config/users.txt"
+printf 'testadmin admin-pass-123 admin\ntestrw rw-pass-123 rw\ntestro ro-pass-123 ro\nanonymous - reader\n' > "$SCRATCH/config/users.txt"
 chmod -R a+rwX "$SCRATCH/data" "$SCRATCH/config"
 SESSION_KEY="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 
@@ -52,7 +52,7 @@ docker run -d --name "$APP_NAME" --user "${HOST_UID}:${HOST_GID}" \
     -e PROPERTY_LON=-98.5795 \
     -e TRUSTED_PROXIES=127.0.0.0/8 \
     -p 127.0.0.1:9191:8080 \
-    -v "$SCRATCH/data:/data" -v "$SCRATCH/config:/config:ro" \
+    -v "$SCRATCH/data:/data" -v "$SCRATCH/config:/config" \
     --read-only --tmpfs "/tmp:rw,noexec,nosuid,nodev,uid=${HOST_UID},gid=${HOST_GID},mode=1700,size=128m" --cap-drop ALL --security-opt no-new-privileges:true \
     "$IMAGE" serve >/dev/null
 
@@ -109,7 +109,9 @@ docker exec "$PW_NAME" node mobile-layout.mjs http://127.0.0.1:9191 testrw:rw-pa
 docker exec "$PW_NAME" node autocomplete.mjs http://127.0.0.1:9191 testrw:rw-pass-123
 docker exec "$PW_NAME" node dragdrop.mjs
 docker exec "$PW_NAME" node blocked-storage.mjs
+docker exec "$PW_NAME" node admin.mjs http://127.0.0.1:9191 testadmin:admin-pass-123 testrw:rw-pass-123 testro:ro-pass-123
 docker exec "$PW_NAME" node a11y.mjs http://127.0.0.1:9191 /,/stats,/new testrw:rw-pass-123
+docker exec "$PW_NAME" node a11y.mjs http://127.0.0.1:9191 /settings testadmin:admin-pass-123
 docker exec "$PW_NAME" node offline.mjs chromium airplane,nobars,liefi,drop,edit,obedit,firstrun
 
 echo "==> Verifying ./restore-test on scratch data"

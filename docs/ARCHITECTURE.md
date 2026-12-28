@@ -26,6 +26,7 @@ flowchart LR
     Jobs["Background Enrichment (5m ticker)"]
     DB[("SQLite WAL (/data/huntlog.db)")]
     Files[("Photos (/data/photos/&lt;hh&gt;/&lt;id&gt;_*.jpg)")]
+    Audit[("Audit Log (/data/audit.log)")]
   end
 
   ExtWx["Open-Meteo (Weather)"]
@@ -42,6 +43,7 @@ flowchart LR
   HTTP --> Auth
   HTTP --> Photo --> Files
   HTTP <--> DB
+  HTTP --> Audit
   Jobs <--> DB
   Jobs --> ExtWx
   Jobs --> ExtGeo
@@ -108,10 +110,10 @@ sequenceDiagram
   Auth->>Auth: Validate peer IP against TRUSTED_PROXIES
   Auth->>Users: Check file mtime (2 s throttle), reload if changed
   alt Valid HMAC-SHA256 session & user still enabled/provider allowed
-    Auth->>Redact: Attach Principal (rw or ro)
-    Redact-->>Client: Full entries, photos, coordinates, waypoints
-  else Guest (anonymous - ro enabled)
-    Auth->>Redact: Attach Principal (anonymous=true, role=ro)
+    Auth->>Redact: Attach Principal (admin, writer, or reader)
+    Redact-->>Client: Full entries, photos, coordinates, waypoints (+ Settings/Audit for admin)
+  else Guest (anonymous - reader enabled)
+    Auth->>Redact: Attach Principal (anonymous=true, role=reader)
     Redact-->>Client: Species, outcome, weather summary only<br/>(Strips coords, maps, stands, photos, measurements, authors, no-harvest sits)
   else Unauthenticated & anonymous disabled
     Auth-->>Client: 401 Unauthorized / redirect to /login
@@ -120,8 +122,9 @@ sequenceDiagram
 
 ### Access Control Rules
 
-- **Roles:** `rw` (create, edit, delete entries, import waypoints) and `ro` (view, search, sort, filter, export).
-- **Live Reload:** Edits to `config/users.txt` take effect within ~2 seconds without restarting the container. Removing a user, marking them `disabled`/`off`, changing their password, or revoking an OAuth provider immediately invalidates active sessions on the next request.
+- **Roles:** `admin` (full read/write access plus `/settings` user management and audit log access), `writer` (create, edit, delete entries, photos, and waypoints; legacy alias `rw`), and `reader` (view, search, sort, filter, export; legacy alias `ro`).
+- **Live Two-Way Persistence:** Admins can add, edit, reset passwords, disable/enable, or delete users and toggle anonymous access from **Settings** (`/settings`); changes persist atomically to `config/users.txt` (mode `600`) and refresh in-memory state immediately. Manual edits to `config/users.txt` are hot-reloaded within ~2 seconds (and immediately on admin reload) and remain manageable in the UI. Removing a user, marking them `disabled`/`off`, changing their password, or revoking an OAuth provider immediately invalidates active sessions on the next request.
+- **Admin Audit Log (`/data/audit.log`):** Append-only JSON Lines log (mode `600`, auto-rotated at `10 MiB` × 5 archives) recording user management, external `users.txt` reloads, authentication successes/failures/denials, and hunt/photo/waypoint CRUD operations (including field-level diffs on updates). Passwords and secrets are never logged. Accessible only to `admin` users via `/api/admin/audit` and `/api/admin/audit/download` (never cached by the service worker and never included in Takeout exports).
 - **Rate Limiting:** Password login enforces 10 failed attempts per client IP and 20 per account name per 15-minute window. Forwarded `X-Real-IP` / `X-Forwarded-For` headers are trusted **only** when the TCP peer falls within `TRUSTED_PROXIES`.
 
 ---

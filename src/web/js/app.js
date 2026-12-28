@@ -14,6 +14,7 @@ const routes = [
   { re: /^\/stats$/, view: () => import('./stats.js'), nav: 'stats' },
   { re: /^\/waypoints$/, view: () => import('./waypoints.js'), nav: 'waypoints', member: true },
   { re: /^\/places?$/, view: () => import('./places.js'), nav: 'waypoints', member: true },
+  { re: /^\/settings$/, view: () => import('./settings.js'), nav: 'settings', member: true, admin: true },
   { re: /^\/new$/, view: () => import('./form.js'), write: true },
   { re: /^\/h\/(\d+)$/, view: () => import('./detail.js'), nav: 'log' },
   { re: /^\/h\/(\d+)\/edit$/, view: () => import('./form.js'), write: true },
@@ -81,7 +82,9 @@ function renderAccount() {
     <a class="btn small" href="/login?next=${encodeURIComponent(location.pathname + location.search)}" data-link>Log in</a></div>`.s;
   const wl = document.querySelector('.topnav a[data-nav="waypoints"]');
   if (wl) wl.hidden = !(u && !u.anonymous); // waypoints are locations: logged-in users only
-  document.getElementById('fab').hidden = !(me && me.canWrite) || /^\/(new|login|waypoints)$|\/edit$/.test(location.pathname);
+  const sl = document.querySelector('.topnav a[data-nav="settings"]');
+  if (sl) sl.hidden = !(me && me.canAdmin);
+  document.getElementById('fab').hidden = !(me && me.canWrite) || /^\/(new|login|waypoints|settings)$|\/edit$/.test(location.pathname);
 }
 
 async function render() {
@@ -98,6 +101,11 @@ async function render() {
   if ((!route.open && !(me && me.user)) || (route.member && me.user.anonymous)) {
     history.replaceState(null, '', '/login?next=' + encodeURIComponent(path + location.search));
     return render();
+  }
+  if (route.admin && !(me && me.canAdmin)) {
+    main.innerHTML = html`<div class="empty"><h1>Admin access required</h1><p>Only administrators can manage users and view the audit log.</p><p><a href="/" data-link>Back to the log</a></p></div>`.s;
+    renderAccount();
+    return;
   }
   if (route.write && !(me && me.canWrite)) {
     main.innerHTML = html`<div class="empty"><h1>View only</h1><p>Your account can view the log but not add or change entries.</p><p><a href="/" data-link>Back to the log</a></p></div>`.s;

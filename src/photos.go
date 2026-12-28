@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"fmt"
 	"image"
 	"image/jpeg"
 	_ "image/png"
@@ -228,6 +229,18 @@ func (s *server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		serverErr(w, err)
 		return
 	}
+	details := map[string]any{"width": ref.Width, "height": ref.Height}
+	if clientID != "" {
+		details["clientId"] = clientID
+	}
+	s.audit.LogRequest(r, AuditEvent{
+		Category: "photo",
+		Action:   "photo.upload",
+		Outcome:  "success",
+		Target:   &AuditTarget{Type: "photo", ID: ref.ID, Label: ref.ID},
+		Summary:  fmt.Sprintf("Uploaded photo %s (%dx%d)", ref.ID, ref.Width, ref.Height),
+		Details:  details,
+	})
 	w.WriteHeader(http.StatusCreated)
 	writeJSON(w, ref)
 }
@@ -335,5 +348,13 @@ func (s *server) handlePhotoUpgrade(w http.ResponseWriter, r *http.Request) {
 	}
 	s.dataGen.Add(1) // the entry's photo sizes changed
 	log.Printf("photos: %s upgraded %s from %dx%d to %dx%d", principalFrom(r).Name, id, cw, ch, b.Dx(), b.Dy())
+	s.audit.LogRequest(r, AuditEvent{
+		Category: "photo",
+		Action:   "photo.upgrade",
+		Outcome:  "success",
+		Target:   &AuditTarget{Type: "photo", ID: id, Label: id},
+		Summary:  fmt.Sprintf("Upgraded photo %s from %dx%d to %dx%d", id, cw, ch, b.Dx(), b.Dy()),
+		Details:  map[string]any{"before": map[string]int{"width": cw, "height": ch}, "after": map[string]int{"width": b.Dx(), "height": b.Dy()}},
+	})
 	writeJSON(w, &PhotoRef{ID: id, Width: b.Dx(), Height: b.Dy()})
 }

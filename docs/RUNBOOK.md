@@ -51,23 +51,34 @@ location / {
 
 ---
 
-## 2. Managing Users (`config/users.txt`)
+## 2. Managing Users (`config/users.txt` & Admin Settings)
 
-`config/users.txt` (keep mode `600`) controls access. Changes are picked up automatically within ~2 seconds without restarting the container:
+`config/users.txt` (keep mode `600`) controls access. Admins can manage users either directly in the web UI (**Settings → Users**, `/settings`) or by editing `config/users.txt` on disk. Web UI changes persist atomically to `config/users.txt` and take effect immediately; manual file edits are picked up within ~2 seconds without restarting the container and appear in **Settings**:
 
 ```text
-# name                  password | google | apple | google,apple | -   role   [disabled]
-alice                   s3cret-pass                                    rw
-bob                     another-pass                                   ro
-member@example.com      google                                         rw
-guest@example.com       google,apple                                   ro
-anonymous               -                                              ro
+# name                  password | google | apple | google,apple | -   role     [disabled]
+alice                   s3cret-pass                                    admin
+charlie                 writer-pass                                    writer
+bob                     another-pass                                   reader
+member@example.com      google                                         writer
+guest@example.com       google,apple                                   reader
+anonymous               -                                              reader
 ```
 
-- **`rw`:** Create, edit, and delete entries; upload photos; import waypoints.
-- **`ro`:** View, search, filter, view stats/places, and export CSV/GPX.
-- **`anonymous - ro`:** Enables redacted guest access. Remove or mark `disabled` to require login for all routes.
-- **Disabling a user:** Append `disabled` (or `off`), or comment out the line with `#`. Active sessions terminate on the user's next request.
+- **`admin`:** Full read/write access plus **Settings** (user management, guest toggle, and admin-only audit log). The app prevents removing, disabling, or demoting the last active admin account.
+- **`writer` (legacy alias `rw`):** Create, edit, and delete entries; upload photos; import/delete waypoints. No user management or audit log access.
+- **`reader` (legacy alias `ro`):** View, search, filter, view stats/places, and export CSV/GPX/Takeout ZIP.
+- **`anonymous - reader`:** Enables redacted guest access. Toggle in **Settings** or remove/mark `disabled` to require login for all routes.
+- **Disabling a user:** Use **Settings → Users → Disable**, append `disabled` (or `off`), or comment out the line with `#`. Active sessions terminate immediately on the user's next request.
+- **Read-write `/config` mount:** Ensure `docker-compose.yml` mounts `./config:/config` (without `:ro`) so changes from **Settings** can persist to `config/users.txt`. Existing deployments still mounted `:ro` remain safe and display a notice in Settings until updated.
+
+### Admin Audit Log (`/data/audit.log`)
+
+Hunt Log writes an append-only structured JSON Lines audit log to `/data/audit.log` (mode `600`, auto-rotated at `10 MiB` with up to 5 archives: `audit.log.1`–`audit.log.5`; path overridable via `AUDIT_LOG_FILE`).
+
+- Tracks user management (`user.create`, `user.update`, `user.delete`, `anonymous.update`, `users.reload_external`), authentication events (`auth.login`, `auth.login_failed`, `auth.login_blocked`, `auth.logout`, `auth.oauth_failed`, `auth.write_denied`, `auth.admin_denied`), hunt CRUD (`hunt.create`, `hunt.update` with field-level before/after diffs, `hunt.delete`), photo uploads/upgrades, waypoint imports/deletes, and audit log downloads.
+- Passwords, session cookies, and private keys are never logged.
+- Only `admin` users can view, filter, or download the log (**Settings → Audit log**, JSONL or CSV). It is never cached by the service worker and never included in Takeout ZIP exports.
 
 ---
 
@@ -140,7 +151,7 @@ To restore onto a new machine:
 
 ### Self-Service Full Data Export ("Takeout" ZIP)
 
-Any logged-in `ro` or `rw` user can open **Export → Full archive (Takeout ZIP)** from the Log toolbar (`GET /api/export/takeout`) to download a portable `huntlog-takeout-YYYY-MM-DD.zip` package containing `manifest.json` (with SHA-256 checksums), `summary/` (`hunts.csv`, `sightings.csv`, `bag_and_catch.csv`, `hunts.gpx`, `hunts.geojson`), `metadata/` (`property.json`, `hunters.json`/`csv`, `places.json`/`csv`, `waypoints.json`/`gpx`/`geojson`, `stand_winds.json`), and per-season `hunts/<season>/<entry>/` folders (`entry.json`, `entry.md`, `weather-hourly.json`, `track.geojson`, and full-resolution EXIF-stripped JPEG photos). Passwords, OAuth keys, and session secrets are never included.
+Any logged-in `reader`, `writer`, or `admin` user can open **Export → Full archive (Takeout ZIP)** from the Log toolbar (`GET /api/export/takeout`) to download a portable `huntlog-takeout-YYYY-MM-DD.zip` package containing `manifest.json` (with SHA-256 checksums), `summary/` (`hunts.csv`, `sightings.csv`, `bag_and_catch.csv`, `hunts.gpx`, `hunts.geojson`), `metadata/` (`property.json`, `hunters.json`/`csv`, `places.json`/`csv`, `waypoints.json`/`gpx`/`geojson`, `stand_winds.json`), and per-season `hunts/<season>/<entry>/` folders (`entry.json`, `entry.md`, `weather-hourly.json`, `track.geojson`, and full-resolution EXIF-stripped JPEG photos). Passwords, OAuth keys, session secrets, `users.txt`, and `audit.log` are never included.
 
 ---
 

@@ -110,9 +110,9 @@ ADMIN_PASS=""
 if [[ ! -f "$DEST/config/users.txt" ]]; then
     ADMIN_PASS="$(gen_hex 12)"
     cat > "$DEST/config/users.txt" <<EOF
-# Hunt Log users (<name>  <password|google|apple|google,apple|->  <rw|ro>  [disabled])
+# Hunt Log users (<name>  <password|google|apple|google,apple|->  <admin|writer|reader>  [disabled])
 # See config/users.example.txt for full syntax and OAuth options.
-admin                    ${ADMIN_PASS}    rw
+admin                    ${ADMIN_PASS}    admin
 EOF
     chmod 600 "$DEST/config/users.txt"
     ok "created $DEST/config/users.txt (mode 600)"

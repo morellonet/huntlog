@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os/signal"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -33,6 +34,7 @@ type server struct {
 	cfg        *config
 	db         *sql.DB
 	auth       *authService
+	audit      *auditLogger
 	wx         *weatherService
 	geo        *geocoder
 	dataGen    atomic.Int64 // bumped when background jobs change entries
@@ -47,8 +49,44 @@ type server struct {
 
 func newServer(cfg *config, db *sql.DB) (*server, error) {
 	client := &http.Client{Timeout: 20 * time.Second}
-	s := &server{cfg: cfg, db: db, takeoutSem: make(chan struct{}, 2)}
-	s.auth = &authService{cfg: cfg, users: newUsers(cfg.UsersFile), limits: &loginLimiter{hits: map[string][]time.Time{}}}
+	auditPath := cfg.AuditLogFile
+	if auditPath == "" && cfg.DataDir != "" {
+		auditPath = filepath.Join(cfg.DataDir, "audit.log")
+	}
+	audit := newAuditLogger(auditPath)
+	users := newUsers(cfg.UsersFile)
+	users.onExternalReload = func(diff userFileDiff) {
+		var parts []string
+		if len(diff.Added) > 0 {
+			parts = append(parts, fmt.Sprintf("added %s", strings.Join(diff.Added, ", ")))
+		}
+		if len(diff.Removed) > 0 {
+			parts = append(parts, fmt.Sprintf("removed %s", strings.Join(diff.Removed, ", ")))
+		}
+		if len(diff.Changed) > 0 {
+			parts = append(parts, fmt.Sprintf("changed %s", strings.Join(diff.Changed, ", ")))
+		}
+		if diff.AnonymousNew != nil {
+			parts = append(parts, fmt.Sprintf("anonymous=%v", *diff.AnonymousNew))
+		}
+		audit.Log(AuditEvent{
+			Category: "user",
+			Action:   "users.reload_external",
+			Outcome:  "success",
+			Actor:    AuditActor{Name: "users.txt", Via: "file"},
+			Target:   &AuditTarget{Type: "users_file", Label: filepath.Base(cfg.UsersFile)},
+			Summary:  "Reloaded external edits from users.txt: " + strings.Join(parts, "; "),
+			Details: map[string]any{
+				"added":        diff.Added,
+				"removed":      diff.Removed,
+				"changed":      diff.Changed,
+				"anonymousOld": diff.AnonymousOld,
+				"anonymousNew": diff.AnonymousNew,
+			},
+		})
+	}
+	s := &server{cfg: cfg, db: db, audit: audit, takeoutSem: make(chan struct{}, 2)}
+	s.auth = &authService{cfg: cfg, users: users, audit: audit, limits: &loginLimiter{hits: map[string][]time.Time{}}}
 	s.wx = &weatherService{cfg: cfg, db: db, client: client}
 	s.geo = &geocoder{db: db, ws: s.wx}
 	if err := s.loadAssets(); err != nil {
@@ -92,7 +130,7 @@ func serve(cfg *config) error {
 
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
-	viewer, writer, member := s.requireViewer, s.requireWriter, s.requireMember
+	viewer, writer, member, admin := s.requireViewer, s.requireWriter, s.requireMember, s.requireAdmin
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if err := s.db.PingContext(r.Context()); err != nil {
@@ -117,6 +155,13 @@ func (s *server) routes() http.Handler {
 	mux.Handle("GET /api/export/takeout", member(s.handleTakeout))
 	mux.Handle("POST /api/waypoints/import", writer(s.handleWaypointImport))
 	mux.Handle("DELETE /api/waypoints/{id}", writer(s.handleWaypointDelete))
+	mux.Handle("GET /api/admin/users", admin(s.handleAdminUsersList))
+	mux.Handle("POST /api/admin/users", admin(s.handleAdminUserCreate))
+	mux.Handle("PUT /api/admin/users/{name}", admin(s.handleAdminUserUpdate))
+	mux.Handle("DELETE /api/admin/users/{name}", admin(s.handleAdminUserDelete))
+	mux.Handle("PUT /api/admin/anonymous", admin(s.handleAdminAnonymous))
+	mux.Handle("GET /api/admin/audit", admin(s.handleAdminAuditList))
+	mux.Handle("GET /api/admin/audit/download", admin(s.handleAdminAuditDownload))
 	mux.HandleFunc("POST /auth/login", s.auth.handleLogin)
 	mux.HandleFunc("POST /auth/logout", s.auth.handleLogout)
 	mux.HandleFunc("GET /auth/google", s.auth.handleGoogleStart)
@@ -149,7 +194,7 @@ func (s *server) routes() http.Handler {
 		w.Write([]byte("User-agent: *\nDisallow: /\n"))
 	})
 	mux.HandleFunc("GET /{$}", s.handleIndex)
-	for _, p := range []string{"/new", "/stats", "/waypoints", "/places", "/place", "/login", "/h/{id}", "/h/{id}/edit"} {
+	for _, p := range []string{"/new", "/stats", "/waypoints", "/places", "/place", "/settings", "/login", "/h/{id}", "/h/{id}/edit"} {
 		mux.HandleFunc("GET "+p, s.handleIndex)
 	}
 	return s.headers(s.csrf(s.auth.middleware(mux)))
@@ -238,7 +283,34 @@ func (s *server) requireWriter(h http.HandlerFunc) http.Handler {
 			return
 		}
 		if !p.CanWrite() {
+			s.audit.LogRequest(r, AuditEvent{
+				Category: "auth",
+				Action:   "auth.write_denied",
+				Outcome:  "denied",
+				Summary:  fmt.Sprintf("Denied write access for %s (%s) on %s %s", p.Name, p.Role, r.Method, r.URL.Path),
+			})
 			writeErr(w, http.StatusForbidden, "Your account can view the log but not change it.")
+			return
+		}
+		h(w, r)
+	})
+}
+
+func (s *server) requireAdmin(h http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := principalFrom(r)
+		if p == nil || p.Anonymous {
+			writeErr(w, http.StatusUnauthorized, "Log in to continue.")
+			return
+		}
+		if !p.IsAdmin() {
+			s.audit.LogRequest(r, AuditEvent{
+				Category: "auth",
+				Action:   "auth.admin_denied",
+				Outcome:  "denied",
+				Summary:  fmt.Sprintf("Denied admin access for %s (%s) on %s %s", p.Name, p.Role, r.Method, r.URL.Path),
+			})
+			writeErr(w, http.StatusForbidden, "Admin access required.")
 			return
 		}
 		h(w, r)
@@ -280,10 +352,11 @@ func randHex(n int) string {
 func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r)
 	out := map[string]any{
-		"user":          p,
-		"canWrite":      p.CanWrite(),
-		"googleEnabled": s.auth.googleEnabled(),
-		"appleEnabled":  s.auth.appleEnabled(),
+		"user":            p,
+		"canWrite":        p.CanWrite(),
+		"canAdmin":        p.IsAdmin(),
+		"googleEnabled":   s.auth.googleEnabled(),
+		"appleEnabled":    s.auth.appleEnabled(),
 		"anonymousOK":     s.auth.users.current().anonymous,
 		"property":        map[string]any{"name": s.cfg.PropertyName},
 		"validationLabel": s.cfg.ValidationLabel,

@@ -632,6 +632,25 @@ func (s *server) handleWaypointImport(w http.ResponseWriter, r *http.Request) {
 	if !res.Preview {
 		log.Printf("waypoints: %s imported %s: %d added, %d updated, %d unchanged, %d removed, %d kept, %d skipped",
 			principalFrom(r).Name, res.Format, res.Added, res.Updated, res.Unchanged, res.Removed, res.Kept, res.Skipped)
+		s.audit.LogRequest(r, AuditEvent{
+			Category: "waypoint",
+			Action:   "waypoint.import",
+			Outcome:  "success",
+			Target:   &AuditTarget{Type: "waypoint", Label: res.Format},
+			Summary: fmt.Sprintf("Imported %s waypoints (%d added, %d updated, %d removed, %d total)",
+				res.Format, res.Added, res.Updated, res.Removed, res.Total),
+			Details: map[string]any{
+				"format":    res.Format,
+				"added":     res.Added,
+				"updated":   res.Updated,
+				"unchanged": res.Unchanged,
+				"removed":   res.Removed,
+				"kept":      res.Kept,
+				"skipped":   res.Skipped,
+				"invalid":   res.Invalid,
+				"total":     res.Total,
+			},
+		})
 	}
 	writeJSON(w, res)
 }
@@ -642,6 +661,8 @@ func (s *server) handleWaypointDelete(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "Bad waypoint ID.")
 		return
 	}
+	var wpName string
+	_ = s.db.QueryRowContext(r.Context(), "SELECT name FROM waypoints WHERE id=?", id).Scan(&wpName)
 	res, err := s.db.ExecContext(r.Context(), "DELETE FROM waypoints WHERE id=?", id)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "Couldn't delete the waypoint.")
@@ -651,5 +672,13 @@ func (s *server) handleWaypointDelete(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "That waypoint doesn't exist.")
 		return
 	}
+	idStr := strconv.FormatInt(id, 10)
+	s.audit.LogRequest(r, AuditEvent{
+		Category: "waypoint",
+		Action:   "waypoint.delete",
+		Outcome:  "success",
+		Target:   &AuditTarget{Type: "waypoint", ID: idStr, Label: wpName},
+		Summary:  fmt.Sprintf("Deleted waypoint #%d (%s)", id, wpName),
+	})
 	w.WriteHeader(http.StatusNoContent)
 }
