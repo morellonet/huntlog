@@ -424,10 +424,12 @@ export async function render(main, { app }) {
       ${app.me?.property?.name ? html`<p class="eyebrow">${app.me.property.name}</p>` : ''}
       <h1>Settings</h1>
       <div class="set-tabs" role="tablist" aria-label="Settings sections">
-        <button type="button" class="chip" id="tab-users" role="tab" aria-selected="${tab === 'users'}" aria-controls="panel-users">Users</button>
-        <button type="button" class="chip" id="tab-audit" role="tab" aria-selected="${tab === 'audit'}" aria-controls="panel-audit">Audit log</button>
+        <button type="button" class="chip" id="tab-users" role="tab" aria-selected="${tab === 'users' ? 'true' : 'false'}" aria-controls="panel-users">Users</button>
+        <button type="button" class="chip" id="tab-audit" role="tab" aria-selected="${tab === 'audit' ? 'true' : 'false'}" aria-controls="panel-audit">Audit log</button>
       </div>
-      ${tab === 'users' ? renderUsersTab() : renderAuditTab()}
+      ${tab === 'users'
+        ? html`${renderUsersTab()}<div id="panel-audit" role="tabpanel" aria-labelledby="tab-audit" hidden></div>`
+        : html`<div id="panel-users" role="tabpanel" aria-labelledby="tab-users" hidden></div>${renderAuditTab()}`}
     </div>`.s;
 
     $('#tab-users', main).onclick = () => setTab('users');
