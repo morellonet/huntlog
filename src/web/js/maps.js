@@ -2,13 +2,14 @@
 // live GPS + walk-to-stand guide, wind scent cone, distance measure, and offline tile cache.
 import { api, store } from './api.js';
 import { attachAutocomplete } from './autocomplete.js';
-import { createTileLayers, TILE_URLS } from './map.js';
+import { createTileLayers, TILE_URLS, loadLeaflet, isSlowConnection } from './map.js';
 import { waypointIcon, waypointCategory, WAYPOINT_CATEGORIES, sanitizeMapColor } from './map-icons.js';
 import { entriesAt, metres } from './stands.js';
 import { html, raw, $, $$, toast, icon, num, fmtDate, compass, windArrow } from './util.js';
 
 const RECENT_KEY = 'hl-recent-map';
 const OFFLINE_META_KEY = 'hl-offline-map';
+const GPS_PREF_KEY = 'hl-map-gps';
 const LANDMARK_RE = /junction|point of interest|crossing|location|cabin|camp|parking|gate|trail ?head|road|fishing|barn|house|building|bridge|boat|launch|water|campsite/i;
 const MAX_OFFLINE_TILES = 600;
 
@@ -134,12 +135,21 @@ const mIcon = (k) => raw(`<svg class="icon" viewBox="0 0 24 24" aria-hidden="tru
 export async function render(main, { app }) {
   main.innerHTML = '<div class="maps-loading"><p class="loading">Loading property map…</p></div>';
 
-  const [wpRes, featRes, hunts, sugg, today] = await Promise.all([
-    api.get('/api/waypoints').catch(() => ({ waypoints: [] })),
-    api.get('/api/map-features').catch(() => ({ features: [], trails: [], borders: [] })),
-    store.loadHunts().catch(() => []),
-    store.loadSuggest().catch(() => null),
-    store.loadToday().catch(() => null),
+  // Kick off secondary data in the background so slow weather/hunt requests
+  // never block drawing the property map, borders, trails, and waypoint pins.
+  let hunts = store.hunts || [];
+  let sugg = store.suggest || null;
+  let wx = store.today?.weather || null;
+  const huntsP = store.loadHunts().catch(() => null);
+  const suggP = store.loadSuggest().catch(() => null);
+  const todayP = store.loadToday().catch(() => null);
+
+  // Only Leaflet + waypoints + map-features block initial render, fetched in parallel.
+  let leafletErr = null;
+  const [L, wpRes, featRes] = await Promise.all([
+    loadLeaflet().catch((err) => { leafletErr = err; return null; }),
+    store.loadWaypoints().catch(() => ({ waypoints: [] })),
+    store.loadMapFeatures().catch(() => ({ features: [], trails: [], borders: [] })),
   ]);
 
   if (!main.isConnected) return;
@@ -152,6 +162,7 @@ export async function render(main, { app }) {
   const propName = app.me?.property?.name || 'Property';
   const canWrite = !!app.me?.canWrite;
   const canAdmin = !!app.me?.canAdmin;
+  const defaultRoads = !isSlowConnection();
 
   // Categories actually present on this property.
   const catCounts = new Map();
@@ -226,7 +237,7 @@ export async function render(main, { app }) {
         </div>
       </div>
       <div class="mp-sec mp-checks">
-        <label><input type="checkbox" id="ly-roads" checked> Roads &amp; labels</label>
+        <label><input type="checkbox" id="ly-roads" ${defaultRoads ? 'checked' : ''}> Roads &amp; labels</label>
         <label><input type="checkbox" id="ly-waypoints" checked> Waypoints (${num(waypoints.length)})</label>
         <label><input type="checkbox" id="ly-trails" checked> Trails (${num(trails.length)})</label>
         <label><input type="checkbox" id="ly-borders" checked> Borders (${num(borders.length)})</label>
@@ -279,15 +290,10 @@ export async function render(main, { app }) {
 
   // --- initialize Leaflet full-viewport map ----------------------------------
   const canvasEl = $('#maps-canvas', main);
-  const { loadLeaflet } = await import('./map.js');
-  let L;
-  try {
-    L = await loadLeaflet();
-  } catch (err) {
-    canvasEl.innerHTML = html`<div class="empty"><p>${err.message}</p></div>`.s;
+  if (!L) {
+    canvasEl.innerHTML = html`<div class="empty"><p>${leafletErr ? leafletErr.message : 'The map could not load.'}</p></div>`.s;
     return;
   }
-  if (!main.isConnected) return;
 
   const fallbackCenter = (app.me?.property?.lat && app.me?.property?.lon)
     ? [app.me.property.lat, app.me.property.lon]
@@ -303,7 +309,7 @@ export async function render(main, { app }) {
 
   const tileLayers = createTileLayers(L);
   tileLayers.satellite.addTo(map);
-  tileLayers.roads.addTo(map);
+  if (defaultRoads) tileLayers.roads.addTo(map);
 
   // Layer groups
   const borderGroup = L.layerGroup().addTo(map);
@@ -317,7 +323,7 @@ export async function render(main, { app }) {
   // State
   const state = {
     basemap: 'satellite',
-    roads: true,
+    roads: defaultRoads,
     showWaypoints: true,
     showTrails: true,
     showBorders: true,
@@ -521,29 +527,29 @@ export async function render(main, { app }) {
   window.addEventListener('orientationchange', onResize);
 
   // --- wind badge & downwind scent cone --------------------------------------
-  const wx = today && today.weather;
-  const hasWindBadge = !!(wx && wx.windMph != null);
   const windBtn = $('#maps-wind', main);
   function syncWindBadge() {
-    if (!hasWindBadge) { windBtn.hidden = true; return; }
+    if (!wx || wx.windMph == null) { windBtn.hidden = true; return; }
     const hideForMobileSheet = window.innerWidth < 900 && !!state.selected;
     windBtn.hidden = state.measuring || hideForMobileSheet;
   }
-  if (hasWindBadge) {
+  function renderWindBadge() {
+    if (!wx || wx.windMph == null) { windBtn.hidden = true; return; }
     const calm = wx.windDir == null || wx.windMph < 2;
     windBtn.innerHTML = calm
       ? html`${icon('wind')}<span>Calm (${Math.round(wx.windMph)} mph)</span>`.s
       : html`${windArrow(wx.windDir)}<span>Wind ${compass(wx.windDir)} ${Math.round(wx.windMph)} mph</span>`.s;
     syncWindBadge();
-    windBtn.onclick = () => {
-      state.showWindCone = !state.showWindCone;
-      windBtn.setAttribute('aria-pressed', String(state.showWindCone));
-      const cb = $('#ly-wind', main);
-      if (cb) cb.checked = state.showWindCone;
-      drawWindCone();
-      if (!state.selected && state.showWindCone) toast('Select a stand to see its downwind scent cone.');
-    };
   }
+  windBtn.onclick = () => {
+    state.showWindCone = !state.showWindCone;
+    windBtn.setAttribute('aria-pressed', String(state.showWindCone));
+    const cb = $('#ly-wind', main);
+    if (cb) cb.checked = state.showWindCone;
+    drawWindCone();
+    if (!state.selected && state.showWindCone) toast('Select a stand to see its downwind scent cone.');
+  };
+  renderWindBadge();
 
   function drawWindCone() {
     windGroup.clearLayers();
@@ -657,24 +663,26 @@ export async function render(main, { app }) {
     drawGuideLine();
   }
 
-  function stopGps() {
+  function stopGps({ clearPref = false } = {}) {
     if (state.watchId != null && navigator.geolocation) {
       navigator.geolocation.clearWatch(state.watchId);
     }
     state.watchId = null;
     state.gpsMode = 'off';
     state.gpsPos = null;
+    if (clearPref) { try { localStorage.removeItem(GPS_PREF_KEY); } catch { /* ignore */ } }
     syncLocateBtn();
     updateGpsVisuals();
   }
 
-  function startGps() {
+  function startGps({ follow = true, persist = true } = {}) {
     if (!navigator.geolocation) {
       toast('Location isn’t available on this device.');
       return;
     }
-    state.gpsMode = 'follow';
-    state.userInteracted = true;
+    state.gpsMode = follow ? 'follow' : 'passive';
+    if (follow) state.userInteracted = true;
+    if (persist) { try { localStorage.setItem(GPS_PREF_KEY, '1'); } catch { /* ignore */ } }
     syncLocateBtn();
     if (state.watchId != null) {
       updateGpsVisuals();
@@ -693,20 +701,33 @@ export async function render(main, { app }) {
       },
       (err) => {
         const msg = err.code === 1
-          ? 'Location permission denied. Allow location in your browser settings.'
+          ? 'Location blocked. Allow Location for this site in your browser settings.'
           : 'Couldn’t get your GPS position right now.';
         toast(msg);
-        stopGps();
+        stopGps({ clearPref: err.code === 1 });
       },
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 },
     );
   }
 
   $('#btn-locate', main).onclick = () => {
-    if (state.gpsMode === 'off') startGps();
+    if (state.gpsMode === 'off') startGps({ follow: true, persist: true });
     else if (state.gpsMode === 'passive') { state.gpsMode = 'follow'; syncLocateBtn(); updateGpsVisuals(); }
-    else stopGps();
+    else stopGps({ clearPref: true });
   };
+
+  // If the user previously turned on live location AND the browser already has
+  // persistent geolocation permission ('granted'), silently show the blue dot
+  // in passive mode (never triggers a prompt if 'prompt' or 'denied').
+  try {
+    if (localStorage.getItem(GPS_PREF_KEY) === '1' && navigator.permissions?.query) {
+      navigator.permissions.query({ name: 'geolocation' }).then((status) => {
+        if (main.isConnected && status.state === 'granted' && state.gpsMode === 'off') {
+          startGps({ follow: false, persist: false });
+        }
+      }).catch(() => {});
+    }
+  } catch { /* ignore */ }
 
   $('#btn-fit', main).onclick = () => {
     if (state.gpsMode === 'follow') { state.gpsMode = 'passive'; syncLocateBtn(); }
@@ -731,13 +752,17 @@ export async function render(main, { app }) {
     if (state.showWaypoints) drawWaypoints();
   }
 
-  function renderWaypointSheet(w) {
+  function waypointStatsText(w) {
     const taken = entriesAt({ stand: w.name, lat: w.lat, lon: w.lon }, hunts);
     const harvests = taken.filter((h) => !h.noHarvest && !h.notRecovered).length;
     const last = taken[0]?.harvestedAt;
-    const statsText = taken.length
+    return taken.length
       ? `${num(taken.length)} ${taken.length === 1 ? 'hunt' : 'hunts'} · ${num(harvests)} ${harvests === 1 ? 'harvest' : 'harvests'}${last ? ` · Last ${fmtDate(last)}` : ''}`
       : 'No hunts logged here yet';
+  }
+
+  function renderWaypointSheet(w) {
+    const statsText = waypointStatsText(w);
     const driveUrl = isApple()
       ? `https://maps.apple.com/?daddr=${w.lat},${w.lon}&q=${encodeURIComponent(w.name)}`
       : `https://www.google.com/maps/dir/?api=1&destination=${w.lat},${w.lon}`;
@@ -1207,6 +1232,53 @@ export async function render(main, { app }) {
     fitProperty(false);
   }
 
+  // Hydrate secondary data asynchronously once it arrives (never blocks map render).
+  huntsP.then((h) => {
+    if (!main.isConnected || !h) return;
+    hunts = h;
+    if (state.selected?.type === 'waypoint') {
+      const el = $('.ms-stats', sheetEl);
+      if (el) el.textContent = waypointStatsText(state.selected.item);
+    }
+  });
+  suggP.then((s) => {
+    if (!main.isConnected || !s) return;
+    sugg = s;
+    qAc?.refreshPills();
+  });
+  todayP.then((t) => {
+    if (!main.isConnected || !t?.weather) return;
+    wx = t.weather;
+    renderWindBadge();
+    drawWindCone();
+  });
+
+  // In-place refresh when Service Worker updates cached data in the background
+  // (avoids tearing down Leaflet or interrupting live GPS tracking).
+  const onDataUpdated = (e) => {
+    if (!main.isConnected) return;
+    const p = e.detail?.path;
+    if (p === '/api/today') {
+      store.today = null;
+      store.loadToday().then((t) => {
+        if (!main.isConnected || !t?.weather) return;
+        wx = t.weather;
+        renderWindBadge();
+        drawWindCone();
+      }).catch(() => {});
+    } else if (p === '/api/hunts') {
+      store.loadHunts(true).then((h) => {
+        if (!main.isConnected || !h) return;
+        hunts = h;
+        if (state.selected?.type === 'waypoint') {
+          const el = $('.ms-stats', sheetEl);
+          if (el) el.textContent = waypointStatsText(state.selected.item);
+        }
+      }).catch(() => {});
+    }
+  };
+  window.addEventListener('hl-data-updated', onDataUpdated);
+
   const onKeyDown = (e) => {
     if (e.key === 'Escape') {
       if (!offlineModal.hidden) offlineModal.hidden = true;
@@ -1218,9 +1290,10 @@ export async function render(main, { app }) {
   document.addEventListener('keydown', onKeyDown);
 
   return () => {
-    stopGps();
+    stopGps({ clearPref: false });
     ro.disconnect();
     window.removeEventListener('orientationchange', onResize);
+    window.removeEventListener('hl-data-updated', onDataUpdated);
     document.removeEventListener('keydown', onKeyDown);
     if ('serviceWorker' in navigator) navigator.serviceWorker.removeEventListener('message', onSwMessage);
     qAc?.destroy();

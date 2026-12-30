@@ -3,8 +3,10 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -332,4 +334,45 @@ func TestMapAPIAdminRBACAndCRUD(t *testing.T) {
 func itoa64(n int64) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+func TestGzipMiddleware(t *testing.T) {
+	_, h, _, _ := setupAdminTestServer(t, "admin secret123 admin\n", false)
+	adminCookie, _ := loginAs(t, h, "admin", "secret123")
+
+	req := httptest.NewRequest("GET", "/api/map-features", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	req.AddCookie(adminCookie)
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("GET /api/map-features gzip: got %d", rr.Code)
+	}
+	if got := rr.Header().Get("Content-Encoding"); got != "gzip" {
+		t.Fatalf("expected Content-Encoding: gzip, got %q", got)
+	}
+	zr, err := gzip.NewReader(rr.Body)
+	if err != nil {
+		t.Fatalf("gzip.NewReader: %v", err)
+	}
+	defer zr.Close()
+	raw, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatalf("read gunzipped body: %v", err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("unmarshal gunzipped JSON: %v (body=%q)", err, string(raw))
+	}
+	if _, ok := out["features"]; !ok {
+		t.Fatalf("expected features key in response, got %v", out)
+	}
+
+	// Non-compressible paths must skip gzip
+	if shouldCompressPath("/photos/abc/small") || shouldCompressPath("/api/export/takeout") || shouldCompressPath("/s/v1/assets/icons/icon.png") {
+		t.Fatalf("expected binary/archive paths to skip gzip")
+	}
+	if !shouldCompressPath("/api/map-features") || !shouldCompressPath("/s/v1/js/maps.js") {
+		t.Fatalf("expected JSON and JS paths to be compressible")
+	}
 }

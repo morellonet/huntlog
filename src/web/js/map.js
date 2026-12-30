@@ -27,15 +27,22 @@ export const TILE_URLS = {
   topo: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
 };
 
+export function isSlowConnection() {
+  const c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  if (!c) return false;
+  return !!c.saveData || c.effectiveType === 'slow-2g' || c.effectiveType === '2g';
+}
+
 export function createTileLayers(L) {
+  const shared = { keepBuffer: 1, updateWhenIdle: true };
   const satellite = L.tileLayer(TILE_URLS.satellite, {
-    maxZoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
+    ...shared, maxZoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
   });
   const roads = L.tileLayer(TILE_URLS.roads, {
-    maxZoom: 19, attribution: 'Roads © Esri',
+    ...shared, maxZoom: 19, attribution: 'Roads © Esri',
   });
   const topo = L.tileLayer(TILE_URLS.topo, {
-    maxZoom: 17, subdomains: 'abc', attribution: '© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)',
+    ...shared, maxZoom: 17, subdomains: 'abc', attribution: '© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)',
   });
   return { satellite, roads, topo };
 }
