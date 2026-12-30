@@ -403,7 +403,11 @@ try {
       return res;
     };
 
-    for (const vp of [{ name: '1024x800', width: 1024, height: 800 }, { name: '1280x800', width: 1280, height: 800 }]) {
+    for (const vp of [
+      { name: '1024x800', width: 1024, height: 800 },
+      { name: '1280x800', width: 1280, height: 800 },
+      { name: '1440x900', width: 1440, height: 900 },
+    ]) {
       await dpage.setViewportSize({ width: vp.width, height: vp.height });
       await dpage.goto(`${base}/`);
 
@@ -414,24 +418,36 @@ try {
         JSON.stringify(beforeRes)
       );
 
-      const toolbarRes = await dpage.evaluate(() => {
+      const layoutRes = await dpage.evaluate(() => {
         const fBtn = document.querySelector('#openfilters');
         const nhBtn = document.querySelector('#toggle-nh');
-        if (!fBtn || !nhBtn) return { ok: false, reason: 'missing' };
+        const firstPill = document.querySelector('#q-recent .ac-pill');
+        const tw = document.querySelector('.tablewrap');
+        const tbl = document.querySelector('table.log');
+        if (!fBtn || !nhBtn || !tw || !tbl) return { ok: false, reason: 'missing' };
         const fR = fBtn.getBoundingClientRect();
         const nhR = nhBtn.getBoundingClientRect();
+        const pillR = firstPill ? firstPill.getBoundingClientRect() : null;
+        const headers = [...tbl.querySelectorAll('thead th')].map((th) => th.innerText.trim().toLowerCase());
+        const noRackSpread = !headers.includes('rack') && !headers.includes('spread');
+        const noHorizScroll = tbl.scrollWidth <= tw.clientWidth + 1;
+        const belowSearch = nhR.top >= fR.bottom - 1;
+        const leftOfPills = !pillR || (nhR.left < pillR.left && Math.abs(nhR.top - pillR.top) <= 6);
         return {
-          ok: Math.abs(fR.height - nhR.height) <= 1.5 && Math.abs(fR.top - nhR.top) <= 1.5,
-          fHeight: Math.round(fR.height * 10) / 10,
-          nhHeight: Math.round(nhR.height * 10) / 10,
-          fTop: Math.round(fR.top * 10) / 10,
-          nhTop: Math.round(nhR.top * 10) / 10,
+          ok: noRackSpread && noHorizScroll && belowSearch && leftOfPills,
+          noRackSpread,
+          noHorizScroll,
+          belowSearch,
+          leftOfPills,
+          tblW: Math.round(tbl.scrollWidth),
+          wrapW: Math.round(tw.clientWidth),
+          headers,
         };
       });
       rec(
-        `${engineName} desktop ${vp.name}: Filters and Hide no-harvest buttons share uniform height & alignment`,
-        toolbarRes.ok,
-        JSON.stringify(toolbarRes)
+        `${engineName} desktop ${vp.name}: no horizontal table scroll, Rack/Spread omitted, Hide no-harvest leftmost in suggested filters row`,
+        layoutRes.ok,
+        JSON.stringify(layoutRes)
       );
 
       await dpage.click('#toggle-nh');

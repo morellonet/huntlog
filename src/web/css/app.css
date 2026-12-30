@@ -197,9 +197,26 @@ html, body { overflow-x: clip; }
 .tm-strip { display: grid; gap: 6px; }
 .tm-label { display: flex; align-items: baseline; gap: 8px; }
 .tm-label h2 { font-size: 1.0625rem; }
-.searchcol { display: grid; gap: 6px; min-width: 0; }
+.searchcol { display: grid; gap: 8px; min-width: 0; }
 .searchrow { display: flex; gap: 8px; min-width: 0; align-items: center; }
 .searchrow > .btn { min-height: 48px; }
+.quickfilters {
+  display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%;
+  overflow-x: auto; scrollbar-width: none; padding: 2px 0; -webkit-overflow-scrolling: touch;
+}
+.quickfilters::-webkit-scrollbar { display: none; }
+.quickfilters .nhslot { flex: none; display: inline-flex; align-items: center; }
+.quickfilters .nhslot:has(+ #q-recent:not([hidden])) {
+  padding-right: 10px; border-right: 1px solid var(--line-strong);
+}
+.quickfilters .nh-pill {
+  min-height: 36px; padding: 6px 12px; font-size: .875rem; line-height: 1.25; white-space: nowrap;
+}
+.quickfilters .ac-pills { flex: 1 1 auto; min-width: 0; overflow: visible; padding: 0; }
+@media (min-width: 960px) {
+  .quickfilters { flex-wrap: wrap; overflow-x: visible; }
+  .quickfilters .ac-pills { flex-wrap: wrap; }
+}
 .search {
   display: block; width: 100%; max-width: 100%; flex: 1; min-width: 0; min-height: 48px; padding: 10px 14px 10px 40px; border-radius: 999px;
   border: 1px solid var(--line-strong); background: var(--surface) no-repeat 14px 50%/18px
@@ -243,11 +260,9 @@ html, body { overflow-x: clip; }
 @media (min-width: 960px) {
   .cards { display: none; }
   .tablewrap { display: block; overflow: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); box-shadow: var(--shadow); max-height: calc(100vh - 230px); }
-  .logbar { grid-template-columns: 1fr auto; align-items: start; }
-  .logbar .tm-strip { grid-column: 1 / -1; }
 }
 table.log { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .9375rem; }
-table.log th, table.log td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: middle; }
+table.log th, table.log td { padding: 8px 8px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: middle; }
 table.log thead th { position: sticky; top: 0; background: var(--surface-2); z-index: 1; font-weight: 600; font-size: .8125rem; text-transform: uppercase; letter-spacing: .06em; }
 table.log th button { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; text-transform: inherit; letter-spacing: inherit; display: inline-flex; gap: 4px; align-items: center; }
 table.log th[aria-sort] button::after { content: '▾'; font-size: .8rem; }
@@ -261,10 +276,13 @@ table.log tbody tr:hover { background: var(--surface-2); }
 table.log td.num { font-variant-numeric: tabular-nums; }
 table.log th.tthumb-col, table.log td.tthumb-col { width: 76px; min-width: 76px; }
 table.log .tthumb { width: 56px; min-width: 56px; max-width: none; height: 42px; object-fit: cover; border-radius: 4px; background: var(--surface-2); }
-table.log td.what { font-weight: 700; }
+table.log td.what { font-weight: 700; max-width: 220px; }
 table.log td.what .unrec, table.log td.what .noharv { display: block; width: fit-content; margin-top: 2px; border: 0; background: none; padding: 0; font-size: .8125rem; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); }
-table.log td.wrap { white-space: normal; min-width: 120px; max-width: 220px; }
+table.log td.wrap { white-space: normal; min-width: 0; max-width: 195px; overflow-wrap: break-word; }
 table.log a { text-decoration: none; }
+@media (max-width: 1119px) { table.log .col-w1120 { display: none; } }
+@media (max-width: 1259px) { table.log .col-w1260 { display: none; } }
+@media (max-width: 1399px) { table.log .col-w1400 { display: none; } }
 
 /* --- filter sheet ------------------------------------------------------------- */
 .sheet-backdrop { position: fixed; inset: 0; background: rgba(10, 20, 14, .45); z-index: 40; }

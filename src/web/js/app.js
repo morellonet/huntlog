@@ -67,7 +67,7 @@ function renderAccount() {
       const warn = waiting ? `\n\n${waiting} saved ${waiting === 1 ? 'entry is' : 'entries are'} still waiting to upload; ${waiting === 1 ? 'it' : 'they'} will upload after you log in again.` : '';
       if (!confirm(`Log out ${u.name}?${warn}`)) return;
       await api.post('/auth/logout').catch(() => {});
-      try { localStorage.removeItem('hl-recent-q'); localStorage.removeItem('hl-recent-map'); } catch { /* ignore */ }
+      try { localStorage.removeItem('hl-recent-q'); localStorage.removeItem('hl-recent-map'); localStorage.removeItem('hl-filter-usage'); localStorage.removeItem('hl-filter-usage-anon'); } catch { /* ignore */ }
       if ('caches' in window) await caches.delete('hl-data');
       store.invalidate();
       await app.refreshMe();
