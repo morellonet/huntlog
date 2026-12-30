@@ -67,7 +67,7 @@ function renderAccount() {
       const warn = waiting ? `\n\n${waiting} saved ${waiting === 1 ? 'entry is' : 'entries are'} still waiting to upload; ${waiting === 1 ? 'it' : 'they'} will upload after you log in again.` : '';
       if (!confirm(`Log out ${u.name}?${warn}`)) return;
       await api.post('/auth/logout').catch(() => {});
-      try { localStorage.removeItem('hl-recent-q'); localStorage.removeItem('hl-recent-map'); } catch { /* ignore */ }
+      try { localStorage.removeItem('hl-recent-q'); localStorage.removeItem('hl-recent-map'); localStorage.removeItem('hl-map-gps'); localStorage.removeItem('hl-filter-usage'); localStorage.removeItem('hl-filter-usage-anon'); } catch { /* ignore */ }
       if ('caches' in window) await caches.delete('hl-data');
       store.invalidate();
       await app.refreshMe();
@@ -239,9 +239,14 @@ async function boot() {
     history.replaceState(null, '', u.pathname + u.search + u.hash);
     if ('caches' in window) await caches.delete('hl-data').catch(() => {});
   }
-  // The log, stats and entry pages all need the entries: start that download
-  // now, alongside the account check, instead of after the page's code loads.
+  // The log, stats and entry pages all need the entries; /map needs waypoints and
+  // map features. Start those downloads now, alongside the account check, instead
+  // of waiting until after the page's code loads.
   if (/^\/($|stats$|h\/)/.test(location.pathname)) store.loadHunts().catch(() => {});
+  if (/^\/maps?$/.test(location.pathname)) {
+    store.loadWaypoints().catch(() => {});
+    store.loadMapFeatures().catch(() => {});
+  }
   try {
     await app.refreshMe();
   } catch (err) {
@@ -262,11 +267,17 @@ async function boot() {
     // Never while someone is typing (a search box, a filter): wait until they leave the field.
     let pending = null, meChanged = false;
     const typing = () => document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
-    const redraw = async () => {
-      if (typing()) { document.activeElement.addEventListener('blur', () => setTimeout(redraw, 0), { once: true }); return; }
+    const redraw = async (updatedPath) => {
+      if (typing()) { document.activeElement.addEventListener('blur', () => setTimeout(() => redraw(updatedPath), 0), { once: true }); return; }
       if (meChanged) { meChanged = false; await app.refreshMe().catch(() => {}); }
       store.invalidate();
       if (/^\/(new|login)$|\/edit$/.test(location.pathname)) return;
+      // Never tear down the live interactive map (active GPS, pan/zoom, open
+      // sheets) on background refreshes; notify it to hydrate in place instead.
+      if (/^\/maps?$/.test(location.pathname)) {
+        window.dispatchEvent(new CustomEvent('hl-data-updated', { detail: { path: updatedPath } }));
+        return;
+      }
       const y = window.scrollY;
       await render();
       window.scrollTo(0, y);
@@ -275,7 +286,7 @@ async function boot() {
       if (!e.data || e.data.type !== 'data-updated') return;
       meChanged = meChanged || e.data.path === '/api/me';
       clearTimeout(pending);
-      pending = setTimeout(redraw, 300);
+      pending = setTimeout(() => redraw(e.data.path), 300);
     });
   }
   if (loggedIn) toast('Logged in.');

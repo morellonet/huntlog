@@ -164,6 +164,18 @@ rec('log: selected search persists in recent search pills (#q-recent)',
   qRecentTexts.includes('Duck Slough Stand'),
   JSON.stringify(qRecentTexts));
 
+// Clicking a dynamic suggested filter pill toggles its structured filter on and off.
+const firstPill = page.locator('#q-recent .ac-pill').first();
+await firstPill.click();
+await page.waitForTimeout(200);
+const pressedAfterClick = await firstPill.getAttribute('aria-pressed');
+await firstPill.click();
+await page.waitForTimeout(200);
+const pressedAfterToggle = await firstPill.getAttribute('aria-pressed');
+rec('log: suggested filter pill toggles structured filter on and off',
+  pressedAfterClick === 'true' && pressedAfterToggle === 'false',
+  `${pressedAfterClick} -> ${pressedAfterToggle}`);
+
 await page.addScriptTag({ content: axe });
 const axeLog = await page.evaluate(async () => (await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa', 'best-practice'] })).violations.map((v) => `${v.impact} ${v.id}`));
 const overflowLog = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);

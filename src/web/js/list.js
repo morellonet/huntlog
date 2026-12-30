@@ -1,8 +1,9 @@
 // The log: Time Machine presets, search, filters, sortable cards/table.
 import { store } from './api.js';
 import { attachAutocomplete } from './autocomplete.js';
+import { buildSuggestedFilters, isSuggestionActive, toggleSuggestion, recordFilterUsage } from './suggestions.js';
 import { html, raw, $, $$, debounce, toast, fmtDate, fmtTime, num, compass, windArrow, moonSvg, icon, titleOf, shooterOf,
-  placeOf, trendArrow, seasonOf, seasonLabel, catchTotal, catchSummary, KINDS, kindIcon, isCatch, bagTotal, upgradeKind,
+  placeOf, trendArrow, seasonOf, seasonLabel, catchTotal, catchSummary, KINDS, KIND, kindIcon, isCatch, bagTotal, upgradeKind,
   durationMin, fmtDuration } from './util.js';
 import { readFilters, writeFilters, matches, sortHunts, SORTS, presets, applyPreset, presetActive, describe,
   removeFilter, MOONS, CONDS, COMPASS, TRENDS } from './filters.js';
@@ -50,9 +51,11 @@ export async function render(main, { app }) {
           <input id="q" class="search" type="search" placeholder="${anon ? 'Search species, hunter, notes…' : 'Search species, hunter, stand, notes…'}" autocomplete="off" enterkeyhint="search">
           <button class="btn" type="button" id="openfilters">${icon('filter')}<span>Filters</span></button>
         </div>
-        <div id="q-recent" class="ac-pills" role="group" aria-label="Recent searches" hidden></div>
+        <div class="quickfilters" id="quickfilters">
+          ${!anon ? html`<div class="nhslot" id="nhbar"></div>` : ''}
+          <div id="q-recent" class="ac-pills" role="group" aria-label="Suggested filters" hidden></div>
+        </div>
       </div>
-      ${!anon ? html`<div class="resulttools" id="nhbar"></div>` : ''}
     </div>
     <div class="active-filters" id="active"></div>
     <div class="resultline">
@@ -77,114 +80,100 @@ export async function render(main, { app }) {
   const q = $('#q', main);
   q.value = f.q || '';
 
-  const RECENT_Q_KEY = anon ? 'hl-recent-q-anon' : 'hl-recent-q';
-  const readRecentQ = () => {
-    try {
-      const parsed = JSON.parse(localStorage.getItem(RECENT_Q_KEY) || '[]');
-      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string' && x.trim()) : [];
-    } catch { return []; }
-  };
-  const pushRecentQ = (term) => {
-    const t = String(term || '').trim();
-    if (t.length < 2) return;
-    const next = [t, ...readRecentQ().filter((x) => x.toLowerCase() !== t.toLowerCase())].slice(0, 6);
-    try { localStorage.setItem(RECENT_Q_KEY, JSON.stringify(next)); } catch { /* private mode / blocked storage */ }
-  };
-
   let suggData = !anon ? (store.suggest || null) : null;
   function searchItems() {
     const out = new Map();
-    const add = (val, meta, extra = '') => {
+    const add = (val, meta, extra = '', filterType = 'q') => {
       const v = String(val || '').trim();
       if (!v) return;
       const k = v.toLowerCase();
-      if (!out.has(k)) out.set(k, { value: v, label: v, meta, searchText: extra ? `${v} ${extra}` : v });
+      if (!out.has(k)) out.set(k, { value: v, label: v, meta, filterType, searchText: extra ? `${v} ${extra}` : v });
     };
     if (!anon) {
       const stands = [...(suggData?.stands || [])].sort((a, b) => (!!a.landmark - !!b.landmark) || a.stand.localeCompare(b.stand));
-      for (const s of stands) add(s.stand, s.icon || (s.landmark ? 'Landmark' : s.waypoint ? 'onX' : 'Stand'), [s.folder, s.area].filter(Boolean).join(' '));
-      for (const s of suggData?.stand || []) add(s, 'Stand');
-      for (const h of hunts) add(h.stand, 'Stand');
-      for (const n of suggData?.hunters || []) add(n, 'Hunter');
-      for (const h of hunts) for (const x of h.hunters || []) add(x.name, 'Hunter');
-      for (const list of Object.values(suggData?.species || {})) for (const sp of list || []) add(sp, 'Species');
-      for (const sp of suggData?.sightingSpecies || []) add(sp, 'Species');
+      for (const s of stands) add(s.stand, s.icon || (s.landmark ? 'Landmark' : s.waypoint ? 'onX' : 'Stand'), [s.folder, s.area].filter(Boolean).join(' '), 'stand');
+      for (const s of suggData?.stand || []) add(s, 'Stand', '', 'stand');
+      for (const h of hunts) add(h.stand, 'Stand', '', 'stand');
+      for (const n of suggData?.hunters || []) add(n, 'Hunter', '', 'hunter');
+      for (const h of hunts) for (const x of h.hunters || []) add(x.name, 'Hunter', '', 'hunter');
+      for (const list of Object.values(suggData?.species || {})) for (const sp of list || []) add(sp, 'Species', '', 'species');
+      for (const sp of suggData?.sightingSpecies || []) add(sp, 'Species', '', 'species');
       for (const h of hunts) {
-        add(h.species, 'Species');
-        for (const b of h.bag || []) add(b.species, 'Species');
-        for (const sg of h.sightings || []) add(sg.species, 'Species');
+        add(h.species, 'Species', '', 'species');
+        for (const b of h.bag || []) add(b.species, 'Species', '', 'species');
+        for (const sg of h.sightings || []) add(sg.species, 'Species', '', 'species');
       }
-      for (const a of suggData?.area || []) add(a, 'Area');
-      for (const h of hunts) add(h.area, 'Area');
-      for (const p of suggData?.property || []) add(p, 'Property');
-      for (const h of hunts) add(h.property, 'Property');
-      for (const w of suggData?.weapon || []) add(w, 'Weapon');
-      for (const h of hunts) { add(h.weapon, 'Weapon'); add(h.weaponType, 'Weapon'); }
+      for (const a of suggData?.area || []) add(a, 'Area', '', 'q');
+      for (const h of hunts) add(h.area, 'Area', '', 'q');
+      for (const p of suggData?.property || []) add(p, 'Property', '', 'q');
+      for (const h of hunts) add(h.property, 'Property', '', 'q');
+      for (const w of suggData?.weapon || []) add(w, 'Weapon', '', 'weapon');
+      for (const h of hunts) { add(h.weapon, 'Weapon', '', 'weapon'); add(h.weaponType, 'Weapon', '', 'wtype'); }
     } else {
       // Anonymous visitors: only fields already visible in the redacted hunts list.
       for (const h of hunts) {
-        add(h.species, 'Species');
-        for (const b of h.bag || []) add(b.species, 'Species');
-        for (const x of h.hunters || []) add(x.name, 'Hunter');
-        add(h.weather?.conditions, 'Sky');
-        add(h.weather?.moonName, 'Moon');
+        add(h.species, 'Species', '', 'species');
+        for (const b of h.bag || []) add(b.species, 'Species', '', 'species');
+        for (const x of h.hunters || []) add(x.name, 'Hunter', '', 'hunter');
+        add(h.weather?.conditions, 'Sky', '', 'q');
+        add(h.weather?.moonName, 'Moon', '', 'q');
       }
     }
     return [...out.values()];
   }
-  function recentSearchPills() {
-    const out = [...readRecentQ()];
-    const seen = new Set(out.map((x) => x.toLowerCase()));
-    const pushFallback = (val) => {
-      const v = String(val || '').trim();
-      if (!v || seen.has(v.toLowerCase())) return;
-      seen.add(v.toLowerCase());
-      out.push(v);
-    };
-    if (!anon) {
-      for (const s of suggData?.recentByField?.stand || []) { if (out.length >= 6) break; pushFallback(s); }
-      for (const h of hunts) {
-        if (out.length >= 6) break;
-        pushFallback(h.stand);
-        pushFallback(h.species || h.bag?.[0]?.species);
-      }
-    } else {
-      for (const h of hunts) {
-        if (out.length >= 6) break;
-        pushFallback(h.species || h.bag?.[0]?.species);
-        pushFallback(h.hunters?.[0]?.name);
-      }
+
+  function renderSuggestedPills() {
+    const el = $('#q-recent', main);
+    if (!el) return;
+    const items = buildSuggestedFilters({ hunts, suggData, anon, max: 7 });
+    if (!items.length) {
+      el.innerHTML = '';
+      el.hidden = true;
+      return;
     }
-    return out.slice(0, 6);
+    el.hidden = false;
+    el.innerHTML = items.map((it, i) => {
+      const pressed = isSuggestionActive(f, it);
+      return html`<button type="button" class="ac-pill" data-sf-idx="${i}" aria-pressed="${String(pressed)}" title="${it.label}">${it.label}</button>`.s;
+    }).join('');
+    el.querySelectorAll('[data-sf-idx]').forEach((btn) => {
+      btn.onclick = () => {
+        const chosen = items[+btn.dataset.sfIdx];
+        if (!chosen) return;
+        const wasActive = isSuggestionActive(f, chosen);
+        if (!wasActive) recordFilterUsage(anon, chosen);
+        const next = toggleSuggestion(f, chosen);
+        if (chosen.type === 'q') q.value = next.q || '';
+        update(next);
+      };
+    });
   }
 
   const qAc = attachAutocomplete(q, {
     label: 'Log search',
     getItems: searchItems,
-    getRecent: recentSearchPills,
-    pillsContainer: $('#q-recent', main),
+    getRecent: () => [],
     browseButton: !anon,
     browseTitle: (shown, total, query) => (!anon
       ? (query ? `${shown} matches` : `${total} searchable stands, hunters & species`)
       : (query ? `${shown} matches` : '')),
     onSelect: (item) => {
-      pushRecentQ(item.value);
+      recordFilterUsage(anon, { type: item.filterType || 'q', value: item.value, label: item.label });
       const next = { ...f, q: item.value };
       update(next);
-      qAc.refreshPills();
     },
   });
   q.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && q.value.trim()) {
-      pushRecentQ(q.value.trim());
-      qAc.refreshPills();
+      recordFilterUsage(anon, { type: 'q', value: q.value.trim(), label: q.value.trim() });
+      renderSuggestedPills();
     }
   });
   q.addEventListener('blur', () => {
     const v = q.value.trim();
     if (v) {
-      pushRecentQ(v);
-      qAc.refreshPills();
+      recordFilterUsage(anon, { type: 'q', value: v, label: v });
+      renderSuggestedPills();
     }
   });
   if (!anon && !suggData) {
@@ -192,6 +181,7 @@ export async function render(main, { app }) {
       if (!main.isConnected) return;
       suggData = s;
       qAc.refresh();
+      renderSuggestedPills();
     }).catch(() => {});
   }
 
@@ -254,13 +244,14 @@ export async function render(main, { app }) {
     if (nhBar) {
       const nhTotal = hunts.filter((h) => h.noHarvest).length;
       const hiding = !f.nh;
-      nhBar.innerHTML = html`<button type="button" class="chip" id="toggle-nh" aria-pressed="${String(hiding)}">Hide no-harvest${nhTotal ? ` (${nhTotal})` : ''}</button>`.s;
+      nhBar.innerHTML = html`<button type="button" class="chip nh-pill" id="toggle-nh" aria-pressed="${String(hiding)}">Hide no-harvest${nhTotal ? ` (${nhTotal})` : ''}</button>`.s;
       $('#toggle-nh', nhBar).onclick = () => {
         const next = { ...f };
         if (next.nh) delete next.nh; else { delete next.rec; next.nh = 'all'; }
         update(next);
       };
     }
+    renderSuggestedPills();
     const result = sorted(hunts.filter((h) => matches(h, f)));
     const chips = describe(f, list);
     $('#active', main).innerHTML = chips.length
@@ -269,7 +260,7 @@ export async function render(main, { app }) {
       : '';
     $$('#active [data-i]', main).forEach((b) => (b.onclick = () => update(removeFilter(f, chips[+b.dataset.i]))));
     const ca = $('#clearall', main);
-    if (ca) ca.onclick = () => { q.value = ''; update(f.sort ? { sort: f.sort, dir_: f.dir_ } : {}); qAc.refreshPills(); };
+    if (ca) ca.onclick = () => { q.value = ''; update(f.sort ? { sort: f.sort, dir_: f.dir_ } : {}); };
     const nf = chips.length;
     $('#openfilters span', main).textContent = nf ? `Filters (${nf})` : 'Filters';
 
@@ -289,16 +280,29 @@ export async function render(main, { app }) {
   }
 
   function drawTable(page) {
-    // Anonymous visitors get no photos, stand, weapon or trophy measurements (the server strips most).
+    // Rack and Spread live in Entry Detail, Filters, Stats, and Exports; secondary
+    // columns progressively appear with viewport width so desktop/landscape never scrolls horizontally.
     const cols = [
-      ...(anon ? [] : [['', null]]), ['Date', 'date'], ['Harvest', 'what'], ['Taken by', 'shooter'],
-      ...(anon ? [] : [['Stand', 'place'], ['Weapon', 'weapon'], ['Weight', 'weight'], ['Pts', 'points'], ['Rack', 'rack'], ['Spread', 'spread']]), ['Temp', 'temp'], ['Wind', 'wind'],
-      ['Pressure', 'pressure'], ['Sky', 'cond'], ['Moon', 'moon'],
+      ...(anon ? [] : [['', null, 'tthumb-col']]),
+      ['Date', 'date', ''],
+      ['Harvest', 'what', ''],
+      ['Taken by', 'shooter', ''],
+      ...(anon ? [] : [
+        ['Stand', 'place', ''],
+        ['Weapon', 'weapon', 'col-w1120'],
+        ['Weight', 'weight', 'col-w1260'],
+        ['Pts', 'points', 'col-w1260'],
+      ]),
+      ['Temp', 'temp', ''],
+      ['Wind', 'wind', ''],
+      ['Pressure', 'pressure', anon ? '' : 'col-w1400'],
+      ['Sky', 'cond', anon ? '' : 'col-w1120'],
+      ['Moon', 'moon', ''],
     ];
     const sk = sortKey();
     const desc = sk === f.sort && f.dir_ ? f.dir_ === 'desc' : !!SORTS[sk].desc;
-    const head = cols.map(([label, key]) => key
-      ? html`<th scope="col" ${raw(key === sk ? `aria-sort="${desc ? 'descending' : 'ascending'}"` : '')}><button type="button" data-sort="${key}">${label}</button></th>`
+    const head = cols.map(([label, key, cls]) => key
+      ? html`<th scope="col" class="${cls}" ${raw(key === sk ? `aria-sort="${desc ? 'descending' : 'ascending'}"` : '')}><button type="button" data-sort="${key}">${label}</button></th>`
       : html`<th scope="col" class="tthumb-col"><span class="sr">Photo</span></th>`);
     const rows = page.map((h) => {
       const w = h.weather;
@@ -310,15 +314,13 @@ export async function render(main, { app }) {
         <td class="what wrap">${titleOf(h)} ${h.noHarvest ? raw('<span class="noharv">No harvest</span>') : ''} ${h.notRecovered ? raw('<span class="unrec">Not recovered</span>') : ''} ${h.isSample ? raw('<span class="sample">sample</span>') : ''}</td>
         <td>${shooterOf(h)}${h.hunters.length > 1 ? ` +${h.hunters.length - 1}` : ''}</td>
         ${anon ? '' : html`<td class="wrap">${placeOf(h)}</td>
-        <td class="wrap">${[h.weaponType, h.weapon].filter(Boolean).join(' · ')}</td>
-        <td class="num">${h.weightLb != null ? num(h.weightLb) + ' lb' : ''}</td>
-        <td class="num">${num(h.points)}</td>
-        <td class="num">${h.rackIn != null ? num(h.rackIn, 1) + '″' : ''}</td>
-        <td class="num">${h.spreadIn != null ? num(h.spreadIn, 1) + '″' : ''}</td>`}
+        <td class="wrap col-w1120">${[h.weaponType, h.weapon].filter(Boolean).join(' · ')}</td>
+        <td class="num col-w1260">${h.weightLb != null ? num(h.weightLb) + ' lb' : ''}</td>
+        <td class="num col-w1260">${num(h.points)}</td>`}
         <td class="num">${w.tempF != null ? num(w.tempF) + '°' : ''}</td>
         <td>${w.windMph != null ? html`${windArrow(w.windDir)} ${compass(w.windDir)} ${num(w.windMph)}` : ''}</td>
-        <td class="num">${w.pressureInHg != null ? num(w.pressureInHg, 2) + ' ' + trendArrow(w.pressureTrend) : ''}</td>
-        <td>${w.conditions}</td>
+        <td class="num ${anon ? '' : 'col-w1400'}">${w.pressureInHg != null ? num(w.pressureInHg, 2) + ' ' + trendArrow(w.pressureTrend) : ''}</td>
+        <td class="${anon ? '' : 'col-w1120'}">${w.conditions}</td>
         <td>${moonSvg(w.moonPhase)} <span class="sr">${w.moonName}</span>${w.moonIllum != null ? ` ${w.moonIllum}%` : ''}</td>
       </tr>`;
     });
@@ -582,7 +584,20 @@ function openSheet(hunts, f, update, anon) {
       draft = { ...(f.q ? { q: f.q } : {}), ...(f.sort ? { sort: f.sort, dir_: f.dir_ } : {}) };
       sheet.innerHTML = body().s; wire(); count();
     };
-    $('#sapply', sheet).onclick = () => { close(); update(draft); };
+    $('#sapply', sheet).onclick = () => {
+      // Record newly applied structured filters into dynamic suggestion usage.
+      if (draft.kind && draft.kind !== f.kind && KIND[draft.kind]) {
+        recordFilterUsage(anon, { type: 'kind', value: draft.kind, label: KIND[draft.kind].label });
+      }
+      for (const [k, type] of [['stand', 'stand'], ['species', 'species'], ['hunter', 'hunter'], ['shooter', 'hunter'], ['wtype', 'wtype'], ['weapon', 'weapon']]) {
+        const prev = new Set((f[k] || []).map((x) => x.toLowerCase()));
+        for (const v of draft[k] || []) {
+          if (!prev.has(v.toLowerCase())) recordFilterUsage(anon, { type, value: v, label: v });
+        }
+      }
+      close();
+      update(draft);
+    };
   };
   function close() {
     back.remove(); sheet.remove();

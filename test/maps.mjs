@@ -120,6 +120,18 @@ try {
       JSON.stringify(geom));
 
     if (label.startsWith('desktop')) {
+      const topCheck = await p.evaluate(() => {
+        const box = document.getElementById('maps-top').getBoundingClientRect();
+        const chips = [...document.querySelectorAll('#maps-top .ac-pill, #maps-top .maps-cat')];
+        const clipped = chips.filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.right > box.right + 1 || r.left < box.left - 1;
+        }).map((el) => el.innerText.trim());
+        return { ok: clipped.length === 0, count: chips.length, clipped };
+      });
+      rec('maps desktop: control panel wraps search & filter pills with zero horizontal truncation',
+        topCheck.ok && topCheck.count > 0, JSON.stringify(topCheck));
+
       // Search autocomplete -> select waypoint -> sheet opens -> Stand history + Log a hunt here
       await p.fill('#map-q', 'E2E Lookout');
       await p.waitForSelector('.ac-opt', { timeout: 5000 });

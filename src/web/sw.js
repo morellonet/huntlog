@@ -7,6 +7,8 @@ const SHELL = 'hl-shell-' + VERSION;
 const DATA = 'hl-data';
 const PHOTOS = 'hl-photos';
 const TILES = 'hl-tiles';
+const MAX_TILE_CACHE = 800;
+let tileWrites = 0;
 const TILE_HOSTS = new Set([
   'server.arcgisonline.com',
   'a.tile.opentopomap.org',
@@ -152,6 +154,13 @@ self.addEventListener('message', (e) => {
   }
 });
 
+async function trimTileCache(cache) {
+  const keys = await cache.keys();
+  if (keys.length <= MAX_TILE_CACHE) return;
+  const drop = keys.length - MAX_TILE_CACHE;
+  await Promise.all(keys.slice(0, drop).map((k) => cache.delete(k)));
+}
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
@@ -162,7 +171,15 @@ self.addEventListener('fetch', (e) => {
       const hit = await cache.match(req.url, { ignoreVary: true });
       if (hit) return hit;
       try {
-        return await fetch(new Request(req.url, { mode: 'no-cors' }));
+        const res = await fetch(new Request(req.url, { mode: 'no-cors' }));
+        if (res && (res.ok || res.type === 'opaque')) {
+          const copy = res.clone();
+          e.waitUntil((async () => {
+            await cache.put(req.url, copy);
+            if (++tileWrites % 20 === 0) await trimTileCache(cache);
+          })().catch(() => {}));
+        }
+        return res;
       } catch {
         return new Response('', { status: 504 });
       }

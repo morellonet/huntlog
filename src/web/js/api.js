@@ -21,7 +21,7 @@ async function call(method, url, body) {
   let data = null;
   try { data = await res.json(); } catch { /* not JSON */ }
   if (!res.ok) throw new ApiError(res.status, (data && data.error) || `Request failed (${res.status}).`);
-  if (method !== 'GET') dropCachedData();
+  if (method !== 'GET') { dropCachedData(); store.invalidateMap(); }
   return data;
 }
 
@@ -71,6 +71,8 @@ export const store = {
   hunts: null,
   suggest: null,
   today: null,
+  waypoints: null,
+  mapFeatures: null,
   // One request at a time: boot starts it early, and the page reuses it.
   async loadHunts(force) {
     if (this.hunts && !force) return this.hunts;
@@ -79,6 +81,22 @@ export const store = {
         .finally(() => { this.huntsLoading = null; });
     }
     return this.huntsLoading;
+  },
+  async loadWaypoints(force) {
+    if (this.waypoints && !force) return this.waypoints;
+    if (!this.waypointsLoading || force) {
+      this.waypointsLoading = api.get('/api/waypoints').then((d) => { this.waypoints = d; return this.waypoints; })
+        .finally(() => { this.waypointsLoading = null; });
+    }
+    return this.waypointsLoading;
+  },
+  async loadMapFeatures(force) {
+    if (this.mapFeatures && !force) return this.mapFeatures;
+    if (!this.mapFeaturesLoading || force) {
+      this.mapFeaturesLoading = api.get('/api/map-features').then((d) => { this.mapFeatures = d; return this.mapFeatures; })
+        .finally(() => { this.mapFeaturesLoading = null; });
+    }
+    return this.mapFeaturesLoading;
   },
   async loadSuggest(force) {
     if (this.suggest && !force) return this.suggest;
@@ -91,7 +109,14 @@ export const store = {
     this.today._at = Date.now();
     return this.today;
   },
-  invalidate() { this.hunts = null; this.huntsLoading = null; this.suggest = null; },
+  invalidateMap() {
+    this.waypoints = null; this.waypointsLoading = null;
+    this.mapFeatures = null; this.mapFeaturesLoading = null;
+  },
+  invalidate() {
+    this.hunts = null; this.huntsLoading = null; this.suggest = null;
+    this.invalidateMap();
+  },
   upsert(h) {
     if (!this.hunts) return;
     const i = this.hunts.findIndex((x) => x.id === h.id);
