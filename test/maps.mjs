@@ -105,7 +105,7 @@ try {
     p.on('pageerror', (e) => errs.push(`${label}: ${e.message}`));
     await uiLogin(p, writerUser, writerPass);
     await p.click('a[data-nav="maps"]');
-    await p.waitForSelector('#maps-canvas .leaflet-container', { timeout: 15000 });
+    await p.waitForSelector('#maps-canvas.leaflet-container', { timeout: 15000 });
     await p.waitForTimeout(400);
 
     const geom = await p.evaluate(() => {
