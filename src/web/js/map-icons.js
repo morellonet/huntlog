@@ -75,16 +75,102 @@ export function leafletMarkerIcon(L, role, opts) {
 }
 
 // Default onX-style teardrop map pin SVG for waypoints, historical stands, landmarks, and hunt pins.
-const PIN_SVG = '<svg viewBox="0 0 28 36" aria-hidden="true"><path class="wpt-body" d="M14 34.5C14 34.5 25 22.4 25 13.5C25 7.425 20.075 2.5 14 2.5C7.925 2.5 3 7.425 3 13.5C3 22.4 14 34.5 14 34.5Z"/><circle class="wpt-dot" cx="14" cy="13.5" r="4.2"/></svg>';
+const PIN_PATH = '<path class="wpt-body" d="M14 34.5C14 34.5 25 22.4 25 13.5C25 7.425 20.075 2.5 14 2.5C7.925 2.5 3 7.425 3 13.5C3 22.4 14 34.5 14 34.5Z"/>';
 
-export function waypointIcon(L, { waypoint = false, landmark = false, hunt = false } = {}) {
+// Crisp inner glyphs rendered in a 28×36 teardrop centered around (14, 13.5).
+const WPT_GLYPHS = {
+  stand: '<path class="wpt-glyph" d="M14 7.5 10 13h8l-4-5.5ZM14 13v6M11 19h6"/>',
+  blind: '<path class="wpt-glyph" d="M9.5 11.5 14 8.5l4.5 3v6.5h-9v-6.5Z"/><path class="wpt-glyph" d="M11.5 13.5h5"/>',
+  feeder: '<path class="wpt-glyph" d="M10.5 8.5h7l-1.5 6.5h-4l-1.5-6.5ZM11.5 15 10 19.5M16.5 15 18 19.5"/>',
+  plot: '<path class="wpt-glyph" d="M14 19V11M14 15c-2.5 0-4-1.5-4-3.5 2.2 0 4 1.3 4 3.5ZM14 13.5c2.5 0 4-1.5 4-3.5-2.2 0-4 1.3-4 3.5Z"/>',
+  camera: '<rect class="wpt-glyph" x="8.8" y="10.2" width="10.4" height="7" rx="1.4"/><circle class="wpt-glyph" cx="14" cy="13.7" r="2"/>',
+  gate: '<path class="wpt-glyph" d="M9 10v8M19 10v8M9 12.5h10M9 15.5h10M9 15.5l10-3"/>',
+  cabin: '<path class="wpt-glyph" d="M8.8 13.2 14 8.8l5.2 4.4M10.5 12v6.2h7V12"/>',
+  water: '<path class="wpt-glyph" d="M14 8.5s4 4.2 4 7a4 4 0 0 1-8 0c0-2.8 4-7 4-7Z"/>',
+  trap: '<rect class="wpt-glyph" x="9" y="10.5" width="10" height="7.5" rx="1"/><path class="wpt-glyph" d="M12.3 10.5V18M15.7 10.5V18"/>',
+  parking: '<path class="wpt-glyph" d="M11.5 18.5V9h3a2.7 2.7 0 0 1 0 5.4h-3"/>',
+  dot: '<circle class="wpt-dot" cx="14" cy="13.5" r="4.2"/>',
+};
+
+export const WAYPOINT_CATEGORIES = [
+  { key: 'stand', label: 'Stands & Blinds', color: '#D95D2E' },
+  { key: 'food', label: 'Plots & Feeders', color: '#3E8E41' },
+  { key: 'camera', label: 'Cameras', color: '#2B7DE9' },
+  { key: 'trap', label: 'Traps', color: '#8E44AD' },
+  { key: 'access', label: 'Access & Camp', color: '#5A6B7C' },
+  { key: 'other', label: 'Other', color: '#B5562F' },
+];
+
+export const WAYPOINT_ICON_PRESETS = [
+  { icon: 'Tree Stand', label: 'Tree Stand', cat: 'stand', color: '#D95D2E' },
+  { icon: 'Ladder Stand', label: 'Ladder Stand', cat: 'stand', color: '#D95D2E' },
+  { icon: 'Blind', label: 'Blind / Box', cat: 'stand', color: '#C84B28' },
+  { icon: 'Tripod', label: 'Tripod', cat: 'stand', color: '#D95D2E' },
+  { icon: 'Food Plot', label: 'Food Plot', cat: 'food', color: '#3E8E41' },
+  { icon: 'Feeder', label: 'Feeder', cat: 'food', color: '#D48C1C' },
+  { icon: 'Trail Camera', label: 'Trail Camera', cat: 'camera', color: '#2B7DE9' },
+  { icon: 'Trap', label: 'Hog Trap', cat: 'trap', color: '#8E44AD' },
+  { icon: 'Gate', label: 'Gate / Entrance', cat: 'access', color: '#5A6B7C' },
+  { icon: 'Cabin', label: 'Cabin / Camp', cat: 'access', color: '#6E5A44' },
+  { icon: 'Parking', label: 'Parking / Trailhead', cat: 'access', color: '#4A6FA5' },
+  { icon: 'Water', label: 'Pond / Water', cat: 'access', color: '#1F8AC0' },
+  { icon: 'Point of Interest', label: 'Point of Interest', cat: 'access', color: '#5A6B7C' },
+];
+
+const SAFE_COLOR_RE = /^(#[0-9a-f]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\))$/i;
+export function sanitizeMapColor(c) {
+  const s = String(c || '').trim();
+  return SAFE_COLOR_RE.test(s) ? s : '';
+}
+
+function matchCategoryText(s) {
+  if (!s) return '';
+  if (/blind|box|pit|tower|shooting house|stand|tripod|lock-?on|ladder|roost/.test(s)) return 'stand';
+  if (/food ?plot|plot|feeder|mineral|bait|corn|clover|sunflower/.test(s)) return 'food';
+  if (/camera|cam\b|cell/.test(s)) return 'camera';
+  if (/trap|corral/.test(s)) return 'trap';
+  if (/gate|cabin|camp|barn|house|building|parking|trail ?head|boat|launch|water|pond|fishing|bridge|crossing|junction|road|point of interest|location/.test(s)) return 'access';
+  return '';
+}
+
+export function waypointCategory(wp) {
+  const fromIcon = matchCategoryText(String(wp?.icon || '').toLowerCase());
+  if (fromIcon) return fromIcon;
+  const fromFolder = matchCategoryText(String(wp?.folder || '').toLowerCase());
+  if (fromFolder) return fromFolder;
+  return wp?.landmark ? 'access' : 'other';
+}
+
+function glyphFor(iconName, landmark) {
+  const s = String(iconName || '').toLowerCase();
+  if (/blind|box|pit|tower|shooting house/.test(s)) return 'blind';
+  if (/stand|tripod|lock-?on|ladder/.test(s)) return 'stand';
+  if (/feeder|mineral|bait|corn/.test(s)) return 'feeder';
+  if (/plot|clover|field|sunflower/.test(s)) return 'plot';
+  if (/camera|cam\b/.test(s)) return 'camera';
+  if (/trap|corral/.test(s)) return 'trap';
+  if (/gate/.test(s)) return 'gate';
+  if (/parking|trail ?head/.test(s)) return 'parking';
+  if (/cabin|camp|barn|house|building/.test(s)) return 'cabin';
+  if (/water|pond|slough|boat|launch|fishing|creek|crossing/.test(s)) return 'water';
+  return landmark ? 'dot' : 'dot';
+}
+
+export function waypointIcon(L, { waypoint = false, landmark = false, hunt = false, icon = '', color = '', selected = false } = {}) {
   const kind = hunt ? 'hunt' : landmark ? 'lm' : waypoint ? 'wpt' : 'stand';
-  const size = landmark ? [24, 30] : [28, 36];
-  const anchor = landmark ? [12, 29] : [14, 35];
-  const tip = landmark ? [10, -18] : [12, -22];
+  const size = selected ? [34, 44] : landmark ? [24, 30] : [28, 36];
+  const anchor = selected ? [17, 42] : landmark ? [12, 29] : [14, 35];
+  const tip = selected ? [14, -27] : landmark ? [10, -18] : [12, -22];
+  const safeColor = sanitizeMapColor(color);
+  const cat = !hunt && (icon || landmark) ? waypointCategory({ icon, landmark }) : '';
+  const fallbackColor = !safeColor && cat && cat !== 'other' ? (WAYPOINT_CATEGORIES.find((c) => c.key === cat)?.color || '') : '';
+  const fill = safeColor || fallbackColor;
+  const styleAttr = fill ? ` style="--wpt-fill:${fill}"` : '';
+  const gKey = hunt ? 'dot' : glyphFor(icon, landmark);
+  const svg = `<svg viewBox="0 0 28 36" aria-hidden="true">${PIN_PATH}${WPT_GLYPHS[gKey] || WPT_GLYPHS.dot}</svg>`;
   return L.divIcon({
-    className: `wptwrap wpt-${kind}`,
-    html: `<span class="wpt-pin wpt-${kind}" aria-hidden="true">${PIN_SVG}</span>`,
+    className: `wptwrap wpt-${kind}${selected ? ' is-selected' : ''}`,
+    html: `<span class="wpt-pin wpt-${kind}${selected ? ' is-selected' : ''}"${styleAttr} aria-hidden="true">${svg}</span>`,
     iconSize: size,
     iconAnchor: anchor,
     tooltipAnchor: tip,

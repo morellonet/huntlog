@@ -127,7 +127,7 @@ await launch();
 // 0. Good signal: log in, pages, warm the cache.
 try {
   await login();
-  for (const p of ['/', '/stats', '/waypoints', '/places', '/new', '/']) {
+  for (const p of ['/', '/map', '/stats', '/waypoints', '/places', '/new', '/']) {
     await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, p);
     await sleep(1200);
   }

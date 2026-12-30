@@ -396,7 +396,24 @@ func matchWaypoints(file, existing []Waypoint) []int {
 }
 
 func importWaypoints(ctx context.Context, db *sql.DB, p *parsedFile, user string, keepOthers, preview bool) (*importResult, error) {
-	res := &importResult{Format: p.Format, Preview: preview, Skipped: p.Skipped, Invalid: p.Invalid,
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback() // a preview always rolls back
+	res, err := importWaypointsTx(ctx, tx, p, user, keepOthers)
+	if err != nil {
+		return nil, err
+	}
+	res.Preview = preview
+	if preview {
+		return res, nil
+	}
+	return res, tx.Commit()
+}
+
+func importWaypointsTx(ctx context.Context, tx *sql.Tx, p *parsedFile, user string, keepOthers bool) (*importResult, error) {
+	res := &importResult{Format: p.Format, Skipped: p.Skipped, Invalid: p.Invalid,
 		AddedNames: []string{}, UpdatedNames: []string{}, RemovedNames: []string{}}
 	file := make([]Waypoint, len(p.Waypoints))
 	for i, w := range p.Waypoints {
@@ -409,11 +426,6 @@ func importWaypoints(ctx context.Context, db *sql.DB, p *parsedFile, user string
 		file[i] = w
 	}
 
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback() // a preview always rolls back
 	existing, err := listWaypoints(ctx, tx)
 	if err != nil {
 		return nil, err
@@ -469,10 +481,7 @@ func importWaypoints(ctx context.Context, db *sql.DB, p *parsedFile, user string
 	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM waypoints").Scan(&res.Total); err != nil {
 		return nil, err
 	}
-	if preview {
-		return res, nil
-	}
-	return res, tx.Commit()
+	return res, nil
 }
 
 // cleanOnxNotes fixes waypoints imported before onX's description line was

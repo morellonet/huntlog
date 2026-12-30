@@ -89,7 +89,7 @@ sequenceDiagram
 ### Key Offline Guarantees
 
 - **Idempotency (`client_id`):** Every outbox entry and photo carries a client-generated UUID (`^[A-Za-z0-9-]{8,64}$`). Retrying a request whose response was lost returns the already-saved record rather than creating duplicates.
-- **Content-Hashed Assets (`/s/<hash>/`):** At startup, `loadAssets()` hashes every embedded file under `src/web/` to derive a 10-character `assetVer`. Static assets are served with `Cache-Control: public, max-age=31536000, immutable`, while `sw.js` precaches the shell for instant offline startup.
+- **Content-Hashed Assets (`/s/<hash>/`) & Offline Property Maps:** At startup, `loadAssets()` hashes every embedded file under `src/web/` to derive a 10-character `assetVer`. Static assets are served with `Cache-Control: public, max-age=31536000, immutable`, while `sw.js` precaches the app shell (including vendored Leaflet and `exifr-lite`) and caches `/api/waypoints`, `/api/map-features`, and `/api/today` via stale-while-revalidate. Users can also tap **Save map for offline** on `/map` to cache the satellite/topo map tiles covering the property bounding box in Cache Storage (`hl-tiles`).
 - **Orphan Photo Window:** Photos uploaded ahead of their entry are stored with `hunt_id IS NULL` and retained for 7 days before cleanup.
 
 ---
@@ -122,7 +122,7 @@ sequenceDiagram
 
 ### Access Control Rules
 
-- **Roles:** `admin` (full read/write access plus `/settings` user management and audit log access), `writer` (create, edit, delete entries, photos, and waypoints; legacy alias `rw`), and `reader` (view, search, sort, filter, export; legacy alias `ro`).
+- **Roles:** `admin` (full read/write access plus `/settings` user management, Map Data administration for waypoints/trails/borders, and audit log access), `writer` (create, edit, and delete entries and photos; legacy alias `rw`), and `reader` (view, search, sort, filter, browse Maps/Places/Stats, export; legacy alias `ro`).
 - **Live Two-Way Persistence:** Admins can add, edit, reset passwords, disable/enable, or delete users and toggle anonymous access from **Settings** (`/settings`); changes persist atomically to `config/users.txt` (mode `600`) and refresh in-memory state immediately. Manual edits to `config/users.txt` are hot-reloaded within ~2 seconds (and immediately on admin reload) and remain manageable in the UI. Removing a user, marking them `disabled`/`off`, changing their password, or revoking an OAuth provider immediately invalidates active sessions on the next request.
 - **Admin Audit Log (`/data/audit.log`):** Append-only JSON Lines log (mode `600`, auto-rotated at `10 MiB` × 5 archives) recording user management, external `users.txt` reloads, authentication successes/failures/denials, and hunt/photo/waypoint CRUD operations (including field-level diffs on updates). Passwords and secrets are never logged. Accessible only to `admin` users via `/api/admin/audit` and `/api/admin/audit/download` (never cached by the service worker and never included in Takeout exports).
 - **Rate Limiting:** Password login enforces 10 failed attempts per client IP and 20 per account name per 15-minute window. Forwarded `X-Real-IP` / `X-Forwarded-For` headers are trusted **only** when the TCP peer falls within `TRUSTED_PROXIES`.
@@ -131,7 +131,7 @@ sequenceDiagram
 
 ## Storage & Image Processing
 
-- **SQLite WAL (`data/huntlog.db`):** Pure-Go `modernc.org/sqlite` with `WAL` journal mode, `foreign_keys(1)`, and `busy_timeout(5000)`. Additive SQL migrations live in `src/migrations/` (`001`–`010`) and run automatically on startup. On `SIGTERM`/`SIGINT`, SQLite checkpoints cleanly before exit.
+- **SQLite WAL (`data/huntlog.db`):** Pure-Go `modernc.org/sqlite` with `WAL` journal mode, `foreign_keys(1)`, and `busy_timeout(5000)`. Additive SQL migrations live in `src/migrations/` (`001`–`011`, including `waypoints` and `map_features` for trails and borders) and run automatically on startup. On `SIGTERM`/`SIGINT`, SQLite checkpoints cleanly before exit.
 - **5-Tier JPEG Pipeline (`src/photos.go`):** Every uploaded image is decoded, stripped of all EXIF metadata, and written into `data/photos/<first-2-hex>/<photo-id>_<tier>.jpg`:
   - Original normalized full (`2048 px` max edge)
   - `_m` (`1280 px`, medium)
@@ -164,4 +164,4 @@ flowchart LR
 
 - **Distroless Runtime:** `dhi.io/static` (musl Alpine) containing only the static `/huntlog` binary and non-root `/data` and `/config` mount points (`UID:GID 65532:65532` default, overridable via `PUID`/`PGID`).
 - **Compose Controls:** `read_only: true`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, `ipc: private`, bounded `tmpfs` (`/tmp`, `rw,noexec,nosuid,nodev,mode=1700`, 128 MB), `ulimits` (`nofile: 4096`), `stop_grace_period: 15s`, `logging` (`json-file`, `10m` x `3`), `cpus: 2`, `mem_limit: 2g`, `memswap_limit: 2g`, `pids_limit: 128`, and localhost-only default port binding (`HUNTLOG_BIND=127.0.0.1`).
-- **HTTP Security Headers:** Strict Content Security Policy (`default-src 'self'`, map tiles allowlisted), `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `SameSite` + `HttpOnly` + `Secure` (when `BASE_URL` is `https://`) cookies, and Origin/Sec-Fetch-Site CSRF protection.
+- **HTTP Security Headers:** Strict Content Security Policy (`default-src 'self'`, allowlisted Esri/OpenTopoMap map tile hosts in `img-src` and `connect-src` for offline tile caching), `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `SameSite` + `HttpOnly` + `Secure` (when `BASE_URL` is `https://`) cookies, and Origin/Sec-Fetch-Site CSRF protection.

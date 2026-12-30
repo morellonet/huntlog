@@ -100,7 +100,7 @@ async function onePlace(main, app) {
   const rows = (title, t) => (t.length ? html`<div><h3>${title}</h3><ul class="tally">${t.map(([l, n]) => html`<li><span>${l}</span><b>${num(n)}</b></li>`)}</ul></div>` : '');
   const kpi = (v, lbl) => html`<div class="kpi"><b>${v}</b><span>${lbl}</span></div>`;
   main.innerHTML = html`<div class="wrap">
-    <p class="eyebrow">${p.landmark ? 'Landmark' : p.waypoint ? 'Stand (onX waypoint)' : 'Stand'} · <a href="/places" data-link>All places</a></p>
+    <p class="eyebrow">${p.landmark ? 'Landmark' : p.waypoint ? 'Stand (onX waypoint)' : 'Stand'} · <a href="/places" data-link>All places</a> · <a href="/map?w=${encodeURIComponent(p.stand)}" data-link>Show on Map</a></p>
     <h1>${p.stand}</h1>
     <section class="panel"><div class="wpmap" id="pmap" role="region" aria-label="Map of ${p.stand} and the entries logged there"></div>
       <p class="hint">${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</p></section>

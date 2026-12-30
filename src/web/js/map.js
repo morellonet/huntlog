@@ -21,14 +21,20 @@ export function loadLeaflet() {
   return loading;
 }
 
-function layers(L) {
-  const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+export const TILE_URLS = {
+  satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+  roads: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
+  topo: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+};
+
+export function createTileLayers(L) {
+  const satellite = L.tileLayer(TILE_URLS.satellite, {
     maxZoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
   });
-  const roads = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', {
+  const roads = L.tileLayer(TILE_URLS.roads, {
     maxZoom: 19, attribution: 'Roads © Esri',
   });
-  const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+  const topo = L.tileLayer(TILE_URLS.topo, {
     maxZoom: 17, subdomains: 'abc', attribution: '© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)',
   });
   return { satellite, roads, topo };
@@ -38,15 +44,20 @@ export function huntIcon(L) {
   return waypointIcon(L, { hunt: true });
 }
 
-export async function makeMap(el, lat, lon, zoom = 16, { interactive = true } = {}) {
+export async function makeMap(el, lat, lon, zoom = 16, { interactive = true, scrollWheelZoom = false, layersControl = interactive, zoomControl = interactive } = {}) {
   const L = await loadLeaflet();
-  const map = L.map(el, { zoomControl: interactive, attributionControl: true, dragging: interactive,
-    scrollWheelZoom: false, tap: interactive }).setView([lat, lon], zoom);
-  const ly = layers(L);
+  const map = L.map(el, {
+    zoomControl,
+    attributionControl: true,
+    dragging: interactive,
+    scrollWheelZoom,
+    tap: interactive,
+  }).setView([lat, lon], zoom);
+  const ly = createTileLayers(L);
   ly.satellite.addTo(map);
   ly.roads.addTo(map);
-  if (interactive) L.control.layers({ Satellite: ly.satellite, Topo: ly.topo }, { Roads: ly.roads }, { collapsed: true }).addTo(map);
-  return { L, map };
+  if (layersControl) L.control.layers({ Satellite: ly.satellite, Topo: ly.topo }, { Roads: ly.roads }, { collapsed: true }).addTo(map);
+  return { L, map, layers: ly };
 }
 
 function addStands(L, map, stands, onPick) {

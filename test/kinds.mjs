@@ -124,7 +124,7 @@ const signWords = async (p) => p.evaluate(() => {
   return bits.filter(Boolean).join(' | ').match(/sign[ -]?(in|out|ed in|ed out)\b/gi) || [];
 });
 const sweep = [];
-for (const [who, p, paths] of [['logged in', page, ['/', '/stats', '/new', '/waypoints', '/places', `/h/${ids.hog}`, '/login']], ['anonymous', ap, ['/', '/stats', `/h/${ids.hog}`, '/login']]]) {
+for (const [who, p, paths] of [['logged in', page, ['/', '/map', '/stats', '/new', '/waypoints', '/places', `/h/${ids.hog}`, '/login']], ['anonymous', ap, ['/', '/stats', `/h/${ids.hog}`, '/login']]]) {
   for (const path of paths) {
     await p.goto(base + path); await p.waitForTimeout(600);
     const hits = await signWords(p);
