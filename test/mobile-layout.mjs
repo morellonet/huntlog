@@ -414,6 +414,26 @@ try {
         JSON.stringify(beforeRes)
       );
 
+      const toolbarRes = await dpage.evaluate(() => {
+        const fBtn = document.querySelector('#openfilters');
+        const nhBtn = document.querySelector('#toggle-nh');
+        if (!fBtn || !nhBtn) return { ok: false, reason: 'missing' };
+        const fR = fBtn.getBoundingClientRect();
+        const nhR = nhBtn.getBoundingClientRect();
+        return {
+          ok: Math.abs(fR.height - nhR.height) <= 1.5 && Math.abs(fR.top - nhR.top) <= 1.5,
+          fHeight: Math.round(fR.height * 10) / 10,
+          nhHeight: Math.round(nhR.height * 10) / 10,
+          fTop: Math.round(fR.top * 10) / 10,
+          nhTop: Math.round(nhR.top * 10) / 10,
+        };
+      });
+      rec(
+        `${engineName} desktop ${vp.name}: Filters and Hide no-harvest buttons share uniform height & alignment`,
+        toolbarRes.ok,
+        JSON.stringify(toolbarRes)
+      );
+
       await dpage.click('#toggle-nh');
       await dpage.waitForSelector(`table.log tbody tr[data-id="${entryA.id}"]`, { timeout: 10000 });
       const afterOffRes = await waitAndCheckThumbs(true);
@@ -432,6 +452,27 @@ try {
         JSON.stringify(afterOnRes)
       );
     }
+
+    // Verify onX-style SVG waypoint pins render on /places map (not collapsed white blips).
+    await dpage.goto(`${base}/places`);
+    await dpage.waitForSelector('#pmap .wptwrap .wpt-pin svg', { timeout: 15000 });
+    const pinRes = await dpage.evaluate(() => {
+      const pins = [...document.querySelectorAll('#pmap .wptwrap .wpt-pin')];
+      const bad = [];
+      for (const pin of pins.slice(0, 10)) {
+        const r = pin.getBoundingClientRect();
+        const body = pin.querySelector('path.wpt-body');
+        if (r.width < 22 || r.height < 28 || !body) {
+          bad.push({ w: r.width, h: r.height, hasBody: !!body });
+        }
+      }
+      return { count: pins.length, bad };
+    });
+    rec(
+      `${engineName} desktop: /places waypoint map markers render as full onX-style SVG pins`,
+      pinRes.count > 0 && pinRes.bad.length === 0,
+      JSON.stringify(pinRes)
+    );
     await dctx.close();
 
     // 9. WCAG 2.2 AA axe-core checks on Chromium mobile (light + dark) for edit & /places

@@ -153,8 +153,8 @@ export async function render(main, { app }) {
     if (box) import('./map.js').then(async (m) => {
       const { L, map: mm } = await m.makeMap(box, wps[0].lat, wps[0].lon, 15);
       const pts = wps.map((w) => {
-        L.marker([w.lat, w.lon], { icon: L.divIcon({ className: 'standpin wpt', iconSize: [28, 28] }), title: w.name })
-          .bindTooltip(w.name, { permanent: wps.length <= 40, direction: 'right', className: 'standlabel', offset: [8, 0] })
+        L.marker([w.lat, w.lon], { icon: m.waypointIcon(L, { waypoint: true }), title: w.name })
+          .bindTooltip(w.name, { permanent: wps.length <= 40, direction: 'right', className: 'standlabel', offset: [4, 0] })
           .addTo(mm);
         return [w.lat, w.lon];
       });

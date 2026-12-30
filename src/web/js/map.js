@@ -1,6 +1,8 @@
 // Leaflet maps, loaded only when a map is shown (saves ~45 KB elsewhere).
 import { html, $, icon, toast } from './util.js';
-import { leafletMarkerIcon, markerMeta } from './map-icons.js';
+import { leafletMarkerIcon, markerMeta, waypointIcon } from './map-icons.js';
+
+export { waypointIcon };
 
 let loading;
 export function loadLeaflet() {
@@ -33,7 +35,7 @@ function layers(L) {
 }
 
 export function huntIcon(L) {
-  return L.divIcon({ className: 'huntpin', iconSize: [26, 26], iconAnchor: [13, 26] });
+  return waypointIcon(L, { hunt: true });
 }
 
 export async function makeMap(el, lat, lon, zoom = 16, { interactive = true } = {}) {
@@ -49,9 +51,9 @@ export async function makeMap(el, lat, lon, zoom = 16, { interactive = true } = 
 
 function addStands(L, map, stands, onPick) {
   for (const s of stands || []) {
-    const m = L.marker([s.lat, s.lon], { icon: L.divIcon({ className: s.waypoint ? 'standpin wpt' : 'standpin', iconSize: [28, 28] }), keyboard: true, title: s.stand })
+    const m = L.marker([s.lat, s.lon], { icon: waypointIcon(L, { waypoint: !!s.waypoint, landmark: !!s.landmark }), keyboard: true, title: s.stand })
       .addTo(map);
-    if (stands.length <= 40) m.bindTooltip(s.stand, { permanent: true, direction: 'right', className: 'standlabel', offset: [8, 0] });
+    if (stands.length <= 40) m.bindTooltip(s.stand, { permanent: true, direction: 'right', className: 'standlabel', offset: [4, 0] });
     if (onPick) m.on('click', () => onPick(s));
   }
 }

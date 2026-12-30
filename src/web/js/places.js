@@ -19,9 +19,11 @@ async function addMap(el, list, onPick) {
   if (!pts.length) { el.hidden = true; return null; }
   const { L, map } = await m.makeMap(el, pts[0].lat, pts[0].lon, 15);
   for (const p of pts) {
-    const mk = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: `standpin${p.waypoint ? ' wpt' : ''}${p.landmark ? ' lm' : ''}`, iconSize: [28, 28] }), title: p.stand || p.title })
-      .addTo(map);
-    if (p.stand && !p.landmark && pts.length <= 60) mk.bindTooltip(p.stand, { permanent: true, direction: 'right', className: 'standlabel', offset: [8, 0] });
+    const mk = L.marker([p.lat, p.lon], {
+      icon: m.waypointIcon(L, { waypoint: !!p.waypoint, landmark: !!p.landmark, hunt: !p.stand && !p.waypoint }),
+      title: p.stand || p.title,
+    }).addTo(map);
+    if (p.stand && !p.landmark && pts.length <= 60) mk.bindTooltip(p.stand, { permanent: true, direction: 'right', className: 'standlabel', offset: [4, 0] });
     if (onPick) mk.on('click', () => onPick(p));
   }
   if (pts.length > 1) map.fitBounds(pts.map((p) => [p.lat, p.lon]), { padding: [30, 30], maxZoom: 17 });

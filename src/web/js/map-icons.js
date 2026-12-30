@@ -73,3 +73,20 @@ export function markerHtml(role, opts) {
 export function leafletMarkerIcon(L, role, opts) {
   return L.divIcon({ className: 'mkwrap', html: markerHtml(role, opts), iconSize: [32, 32], iconAnchor: [16, 16] });
 }
+
+// Default onX-style teardrop map pin SVG for waypoints, historical stands, landmarks, and hunt pins.
+const PIN_SVG = '<svg viewBox="0 0 28 36" aria-hidden="true"><path class="wpt-body" d="M14 34.5C14 34.5 25 22.4 25 13.5C25 7.425 20.075 2.5 14 2.5C7.925 2.5 3 7.425 3 13.5C3 22.4 14 34.5 14 34.5Z"/><circle class="wpt-dot" cx="14" cy="13.5" r="4.2"/></svg>';
+
+export function waypointIcon(L, { waypoint = false, landmark = false, hunt = false } = {}) {
+  const kind = hunt ? 'hunt' : landmark ? 'lm' : waypoint ? 'wpt' : 'stand';
+  const size = landmark ? [24, 30] : [28, 36];
+  const anchor = landmark ? [12, 29] : [14, 35];
+  const tip = landmark ? [10, -18] : [12, -22];
+  return L.divIcon({
+    className: `wptwrap wpt-${kind}`,
+    html: `<span class="wpt-pin wpt-${kind}" aria-hidden="true">${PIN_SVG}</span>`,
+    iconSize: size,
+    iconAnchor: anchor,
+    tooltipAnchor: tip,
+  });
+}
