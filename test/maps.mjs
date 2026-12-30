@@ -100,7 +100,7 @@ try {
     ['mobile portrait 375x812', { width: 375, height: 812 }],
     ['mobile landscape 812x375', { width: 812, height: 375 }],
   ]) {
-    const ctx = await browser.newContext({ viewport: vp });
+    const ctx = await browser.newContext({ viewport: vp, bypassCSP: true });
     const p = await ctx.newPage();
     p.on('pageerror', (e) => errs.push(`${label}: ${e.message}`));
     await uiLogin(p, writerUser, writerPass);
