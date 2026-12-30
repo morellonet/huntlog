@@ -65,9 +65,9 @@ guest@example.com       google,apple                                   reader
 anonymous               -                                              reader
 ```
 
-- **`admin`:** Full read/write access plus **Settings** (user management, guest toggle, and admin-only audit log). The app prevents removing, disabling, or demoting the last active admin account.
-- **`writer` (legacy alias `rw`):** Create, edit, and delete entries; upload photos; import/delete waypoints. No user management or audit log access.
-- **`reader` (legacy alias `ro`):** View, search, filter, view stats/places, and export CSV/GPX/Takeout ZIP.
+- **`admin`:** Full read/write access plus **Settings** (user management, **Map Data** management for waypoints/trails/borders, guest toggle, and admin-only audit log). The app prevents removing, disabling, or demoting the last active admin account.
+- **`writer` (legacy alias `rw`):** Create, edit, and delete entries and upload photos. No user management, map data administration, or audit log access.
+- **`reader` (legacy alias `ro`):** View, search, filter, browse Maps/Stats/Places, and export CSV/GPX/Takeout ZIP.
 - **`anonymous - reader`:** Enables redacted guest access. Toggle in **Settings** or remove/mark `disabled` to require login for all routes.
 - **Disabling a user:** Use **Settings → Users → Disable**, append `disabled` (or `off`), or comment out the line with `#`. Active sessions terminate immediately on the user's next request.
 - **Read-write `/config` mount:** Ensure `docker-compose.yml` mounts `./config:/config` (without `:ro`) so changes from **Settings** can persist to `config/users.txt`. Existing deployments still mounted `:ro` remain safe and display a notice in Settings until updated.
@@ -76,9 +76,17 @@ anonymous               -                                              reader
 
 Hunt Log writes an append-only structured JSON Lines audit log to `/data/audit.log` (mode `600`, auto-rotated at `10 MiB` with up to 5 archives: `audit.log.1`–`audit.log.5`; path overridable via `AUDIT_LOG_FILE`).
 
-- Tracks user management (`user.create`, `user.update`, `user.delete`, `anonymous.update`, `users.reload_external`), authentication events (`auth.login`, `auth.login_failed`, `auth.login_blocked`, `auth.logout`, `auth.oauth_failed`, `auth.write_denied`, `auth.admin_denied`), hunt CRUD (`hunt.create`, `hunt.update` with field-level before/after diffs, `hunt.delete`), photo uploads/upgrades, waypoint imports/deletes, and audit log downloads.
+- Tracks user management (`user.create`, `user.update`, `user.delete`, `anonymous.update`, `users.reload_external`), authentication events (`auth.login`, `auth.login_failed`, `auth.login_blocked`, `auth.logout`, `auth.oauth_failed`, `auth.write_denied`, `auth.admin_denied`), hunt CRUD (`hunt.create`, `hunt.update` with field-level before/after diffs, `hunt.delete`), photo uploads/upgrades, map data and waypoint imports/edits/deletes (`waypoint.create`, `waypoint.update`, `waypoint.delete`, `waypoint.import`, `map.import`, `map.update`, `map.delete`), and audit log downloads.
 - Passwords, session cookies, and private keys are never logged.
 - Only `admin` users can view, filter, or download the log (**Settings → Audit log**, JSONL or CSV). It is never cached by the service worker and never included in Takeout ZIP exports.
+
+### Managing Property Maps (Waypoints, Trails & Borders)
+
+Admins manage all property map data in **Settings → Map Data** (`/settings?tab=map`):
+
+- **Importing from onX Maps:** Export from onX Web Map (`webmap.onxmaps.com`) or the onX mobile app as **KML / KMZ** (recommended: preserves property border polygons, trails, colors, and hunting icons in one file) or **GPX**. Choose whether to import **All layers**, **Waypoints only**, **Trails only**, or **Borders only**, optionally check **Keep existing items not in this file** for partial exports, and click **Preview import** to verify all additions, updates, and removals before applying.
+- **Manual management:** Add or edit individual waypoints using coordinates, **Pick on map**, or **Use my GPS**; edit names, colors, line styles, visibility, or reclassify imported items between **Trail** and **Property Border**.
+- **Field navigation without onX:** Any logged-in user can open **Maps** (`/map`) to browse the property in portrait or landscape, search waypoints with autocomplete and recently used bubbles, filter by category, turn on live GPS (with a **Walk-to-Stand** distance & bearing guide line), inspect live wind direction and stand downwind scent cones, measure distances in yards/miles, jump to stand scorecards or prefilled hunt logging, and tap **Save map for offline** to cache property satellite/topo tiles for zero-signal hunts.
 
 ---
 
@@ -151,7 +159,7 @@ To restore onto a new machine:
 
 ### Self-Service Full Data Export ("Takeout" ZIP)
 
-Any logged-in `reader`, `writer`, or `admin` user can open **Export → Full archive (Takeout ZIP)** from the Log toolbar (`GET /api/export/takeout`) to download a portable `huntlog-takeout-YYYY-MM-DD.zip` package containing `manifest.json` (with SHA-256 checksums), `summary/` (`hunts.csv`, `sightings.csv`, `bag_and_catch.csv`, `hunts.gpx`, `hunts.geojson`), `metadata/` (`property.json`, `hunters.json`/`csv`, `places.json`/`csv`, `waypoints.json`/`gpx`/`geojson`, `stand_winds.json`), and per-season `hunts/<season>/<entry>/` folders (`entry.json`, `entry.md`, `weather-hourly.json`, `track.geojson`, and full-resolution EXIF-stripped JPEG photos). Passwords, OAuth keys, session secrets, `users.txt`, and `audit.log` are never included.
+Any logged-in `reader`, `writer`, or `admin` user can open **Export → Full archive (Takeout ZIP)** from the Log toolbar (`GET /api/export/takeout`) to download a portable `huntlog-takeout-YYYY-MM-DD.zip` package containing `manifest.json` (with SHA-256 checksums), `summary/` (`hunts.csv`, `sightings.csv`, `bag_and_catch.csv`, `hunts.gpx`, `hunts.geojson`), `metadata/` (`property.json`, `hunters.json`/`csv`, `places.json`/`csv`, `waypoints.json`/`gpx`/`geojson`, `map_features.json`/`geojson`, `stand_winds.json`), and per-season `hunts/<season>/<entry>/` folders (`entry.json`, `entry.md`, `weather-hourly.json`, `track.geojson`, and full-resolution EXIF-stripped JPEG photos). Passwords, OAuth keys, session secrets, `users.txt`, and `audit.log` are never included.
 
 ---
 
@@ -160,4 +168,4 @@ Any logged-in `reader`, `writer`, or `admin` user can open **Export → Full arc
 - **Container OOM-killed during multi-photo upload:** Ensure `mem_limit` is at least `2g` (decoding three 12 MP JPEGs concurrently peaks near ~1 GB).
 - **OAuth fails with redirect mismatch:** Verify `BASE_URL` matches the exact scheme and host in your browser (`https://...` with no trailing slash).
 - **Locked out by rate limiter:** Wait 15 minutes or check `docker logs huntlog` to confirm `TRUSTED_PROXIES` matches your reverse proxy IP/CIDR.
-- **Database migrations on startup:** Run `docker logs huntlog` to inspect applied migrations (`001`–`010`) and startup photo backfill status.
+- **Database migrations on startup:** Run `docker logs huntlog` to inspect applied migrations (`001`–`011`) and startup photo backfill status.

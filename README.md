@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Docker Hub](https://img.shields.io/docker/v/morello/huntlog?label=morello%2Fhuntlog&sort=semver)](https://hub.docker.com/r/morello/huntlog)
 
-**Self-hosted, offline-first hunting log PWA with automatic weather, moon phase, GPS/EXIF photo processing, onX waypoint sync, and OAuth/RBAC.**
+**Self-hosted, offline-first hunting log PWA with interactive property maps, automatic weather, moon phase, GPS/EXIF photo processing, onX sync, and OAuth/RBAC.**
 
 Hunt Log compiles into a single static Go binary with an embedded progressive web app (`src/web/`) and SQLite storage (`DATA_DIR`). It is built for real-world field use where cell signal is weak or absent: entries and photos save straight to the phone's IndexedDB outbox and upload automatically when connectivity returns.
 
@@ -17,11 +17,12 @@ Hunt Log compiles into a single static Go binary with an embedded progressive we
 - **Offline-first PWA & adaptive photo uploads:** Entries and photos save locally to IndexedDB (`hl-outbox`) in milliseconds. On slow connections (`< 300 kbit/s` or 2G/3G), 1280 px photos upload first and automatically upgrade to 2048 px when strong signal returns. Every upload carries a client-generated UUID (`client_id`) for duplicate-free retries.
 - **5-tier EXIF-stripped JPEG pipeline:** Photos are decoded, stripped of all EXIF metadata, and stored in five responsive sizes (`2048`, `1280`, `960`, `640`, `320` px) with automatic EXIF date/GPS form prefill before stripping.
 - **Automatic weather, astronomy & geocoding:** Enriches entries asynchronously via Open-Meteo (historical archive & forecast), local sunrise/sunset & moon illumination math, and rate-limited OpenStreetMap Nominatim (`County, ST`).
-- **onX Maps waypoint sync:** Import GPX, KML, or KMZ exports from onX with a full add/update/rename/move/remove preview, automatic stand matching within 150 m (one-tap offer up to 800 m), and stand scorecards + wind effectiveness tables.
+- **Interactive property maps (no onX app required for guests):** Full-viewport **Maps** view (`/map`, second tab right of **Log**) designed for any phone, tablet, or desktop in portrait or landscape. Displays onX color-coded waypoints with custom hunting icons, trails/roads, and property borders; floating search with autocomplete, recently used bubbles, and category filter chips; live GPS position with a **Walk-to-Stand** distance & bearing guide line; live wind direction badge with a downwind scent cone on selected stands; tap-to-measure distance tool (yards/miles); shareable `/map?w=...` deep links and Apple/Google Maps driving handoff; direct jump to a stand's scorecard (`/place?name=...`) or **Log a hunt here** (`/new`); and one-tap **Save map for offline** property tile caching.
+- **onX Maps sync & Admin Map Data management:** Under **Settings → Map Data** (admin-only), import combined onX KML/KMZ/GPX exports (auto-sorting waypoints, trails, and property borders with colors, icons, and line styles) or separate per-layer files with full add/update/rename/move/remove previews, manually add or edit waypoints via map pin picker or GPS, and toggle visibility or reclassify trails ↔ borders. Waypoints also power automatic stand matching within 150 m (one-tap offer up to 800 m) and stand scorecards + wind effectiveness tables.
 - **Shot & recovery tracking:** Map pins for shooting position, hit, last blood, and recovery location, plus **Not recovered** tracking and exclusions from harvest tallies.
 - **No-harvest sits & sightings:** Log hunt windows, animals seen (not shot), and reasons passed; view Stand scorecards and **All sits & movement** in Stats.
 - **One-tap hunt sharing:** Logged-in users can share formatted emoji summaries (hunter, stand, date/time window, harvest/outcome details, sightings, weather & moon phase, and direct link) via the native mobile share sheet or a desktop preview dialog with one-click clipboard copy.
-- **RBAC, Admin Settings, OAuth & Audit Log:** File-backed `config/users.txt` with three roles (`admin`, `writer`, `reader`, plus legacy `rw`/`ro` aliases), hot-reloaded in ~2 s and manageable live in the admin-only **Settings** UI with immediate effect. Includes auth provider availability indicators with setup docs links, optional Google Sign-In and Sign in with Apple, an optional `anonymous` redacted guest mode, and an admin-only append-only JSONL audit log (`/data/audit.log`, rotated automatically) covering user management, authentication events, and hunt/photo/waypoint CRUD operations.
+- **RBAC, Admin Settings, OAuth & Audit Log:** File-backed `config/users.txt` with three roles (`admin`, `writer`, `reader`, plus legacy `rw`/`ro` aliases), hot-reloaded in ~2 s and manageable live in the admin-only **Settings** UI (**Users**, **Map Data**, and **Audit log**) with immediate effect. Includes auth provider availability indicators with setup docs links, optional Google Sign-In and Sign in with Apple, an optional `anonymous` redacted guest mode, and an admin-only append-only JSONL audit log (`/data/audit.log`, rotated automatically) covering user management, authentication events, and hunt/photo/map CRUD operations.
 
 ---
 
@@ -29,13 +30,17 @@ Hunt Log compiles into a single static Go binary with an embedded progressive we
 
 Captured from synthetic sample data (`seed --years 2`, `PROPERTY_NAME="Pine Creek Club"`):
 
-| Desktop Log | Entry Detail (Photo, Weather & Moon) |
+| Desktop Log | Interactive Property Map (Satellite, Trails, Borders & Scent Cone) |
 |---|---|
-| ![Hunt Log desktop view](docs/images/log-desktop.png) | ![Entry detail desktop view](docs/images/detail-desktop.png) |
+| ![Hunt Log desktop view](docs/images/log-desktop.png) | ![Interactive property map desktop view](docs/images/map-desktop.png) |
 
-| Stats Dashboard | Mobile PWA View |
+| Entry Detail (Photo, Weather & Moon) | Admin Settings — Map Data (onX Import & Management) |
 |---|---|
-| ![Stats dashboard view](docs/images/stats-desktop.png) | ![Mobile log view](docs/images/mobile-log.png) |
+| ![Entry detail desktop view](docs/images/detail-desktop.png) | ![Settings Map Data desktop view](docs/images/settings-map-desktop.png) |
+
+| Stats Dashboard | Mobile Log PWA | Mobile Map PWA |
+|---|---|---|
+| ![Stats dashboard view](docs/images/stats-desktop.png) | ![Mobile log view](docs/images/mobile-log.png) | ![Mobile map view](docs/images/map-mobile.png) |
 
 ---
 
@@ -160,9 +165,9 @@ hunter@example.com      google,apple                                   writer
 anonymous               -                                              reader
 ```
 
-- `admin` users have full read/write access plus **Settings** (`/settings`) for live user management (persisted directly to `config/users.txt` with immediate effect) and the admin-only **Audit Log** (`/data/audit.log`).
-- `writer` users (legacy alias `rw`) can add, edit, delete entries, upload photos, and import/delete waypoints, without user management or audit log access.
-- `reader` users (legacy alias `ro`) can view, search, sort, filter, view Places/Stats, and export CSV, GPX, or a full Takeout ZIP archive.
+- `admin` users have full read/write access plus **Settings** (`/settings`) for live user management (persisted directly to `config/users.txt` with immediate effect), **Map Data** management (importing and editing onX waypoints, trails, and property borders), and the admin-only **Audit Log** (`/data/audit.log`).
+- `writer` users (legacy alias `rw`) can add, edit, and delete entries and upload photos, without user management, map data administration, or audit log access.
+- `reader` users (legacy alias `ro`) can view, search, sort, filter, browse the interactive **Maps** view and Places/Stats, and export CSV, GPX, or a full Takeout ZIP archive.
 - `anonymous - reader` grants guest read access while automatically stripping photos, weights/trophy measurements, exact coordinates, maps, stand names, authors, and no-harvest entries. Toggle it in **Settings** or remove/disable the line to require login everywhere.
 
 ---

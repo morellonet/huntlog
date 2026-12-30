@@ -215,7 +215,7 @@ func (s *server) headers(next http.Handler) http.Handler {
 		"style-src 'self' 'unsafe-inline'", // element.style from Leaflet and charts
 		"img-src 'self' data: blob: https://server.arcgisonline.com https://*.tile.opentopomap.org https://tile.openstreetmap.org",
 		"font-src 'self'",
-		"connect-src 'self'",
+		"connect-src 'self' https://server.arcgisonline.com https://*.tile.opentopomap.org",
 		"worker-src 'self'",
 		"manifest-src 'self'",
 		"form-action 'self'",

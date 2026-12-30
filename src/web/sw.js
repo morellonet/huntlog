@@ -161,7 +161,11 @@ self.addEventListener('fetch', (e) => {
       const cache = await caches.open(TILES);
       const hit = await cache.match(req.url, { ignoreVary: true });
       if (hit) return hit;
-      return fetch(req);
+      try {
+        return await fetch(new Request(req.url, { mode: 'no-cors' }));
+      } catch {
+        return new Response('', { status: 504 });
+      }
     })());
     return;
   }

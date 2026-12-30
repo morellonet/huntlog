@@ -717,6 +717,7 @@ body.is-map-page > nav[aria-label="Add an entry"] { display: none; }
 /* --- Settings Map Data management ----------------------------------------- */
 .map-inline-form { margin-bottom: 14px; padding: 14px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--bg); }
 .map-form-grid { display: grid; gap: 10px 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); }
+.map-form-grid.mi-import-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
 .color-row { display: flex; gap: 8px; align-items: center; }
 .color-row input[type=color] { width: 42px; height: 42px; padding: 2px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); cursor: pointer; flex: none; }
 .color-row input:not([type=color]) { flex: 1; min-width: 0; }

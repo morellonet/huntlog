@@ -279,7 +279,7 @@ export function createMapSettingsController({ app, onChange, getHost }) {
           <li>Choose what to import below and click <b>Preview</b> to review changes before applying.</li>
         </ol>
         <form id="map-import-form" class="set-form">
-          <div class="map-form-grid">
+          <div class="map-form-grid mi-import-grid">
             <label class="filelbl" for="mi-file">onX export file (KML, KMZ, or GPX)
               <input type="file" id="mi-file" accept=".kml,.kmz,.gpx,application/gpx+xml,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz" required>
             </label>

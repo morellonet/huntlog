@@ -408,7 +408,8 @@ export async function render(main, { app }) {
   function shouldShowPermanentLabels() {
     if (!state.showLabels) return false;
     const vis = visibleWaypoints();
-    return map.getZoom() >= 15 || vis.length <= 24;
+    const narrow = window.innerWidth < 600;
+    return map.getZoom() >= (narrow ? 16 : 15) || vis.length <= (narrow ? 6 : 24);
   }
 
   function drawWaypoints() {
