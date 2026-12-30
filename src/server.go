@@ -151,10 +151,16 @@ func (s *server) routes() http.Handler {
 	mux.Handle("GET /api/suggest", member(s.handleSuggest))
 	mux.Handle("GET /api/today", viewer(s.handleToday))
 	mux.Handle("GET /api/waypoints", member(s.handleWaypoints))
+	mux.Handle("POST /api/waypoints", admin(s.handleWaypointCreate))
+	mux.Handle("PUT /api/waypoints/{id}", admin(s.handleWaypointUpdate))
+	mux.Handle("DELETE /api/waypoints/{id}", admin(s.handleWaypointDelete))
+	mux.Handle("POST /api/waypoints/import", admin(s.handleWaypointImport))
+	mux.Handle("GET /api/map-features", member(s.handleMapFeatures))
+	mux.Handle("POST /api/map/import", admin(s.handleMapImport))
+	mux.Handle("PUT /api/map-features/{id}", admin(s.handleMapFeatureUpdate))
+	mux.Handle("DELETE /api/map-features/{id}", admin(s.handleMapFeatureDelete))
 	mux.Handle("GET /api/export/takeout/summary", member(s.handleTakeoutSummary))
 	mux.Handle("GET /api/export/takeout", member(s.handleTakeout))
-	mux.Handle("POST /api/waypoints/import", writer(s.handleWaypointImport))
-	mux.Handle("DELETE /api/waypoints/{id}", writer(s.handleWaypointDelete))
 	mux.Handle("GET /api/admin/users", admin(s.handleAdminUsersList))
 	mux.Handle("POST /api/admin/users", admin(s.handleAdminUserCreate))
 	mux.Handle("PUT /api/admin/users/{name}", admin(s.handleAdminUserUpdate))
@@ -194,7 +200,7 @@ func (s *server) routes() http.Handler {
 		w.Write([]byte("User-agent: *\nDisallow: /\n"))
 	})
 	mux.HandleFunc("GET /{$}", s.handleIndex)
-	for _, p := range []string{"/new", "/stats", "/waypoints", "/places", "/place", "/settings", "/login", "/h/{id}", "/h/{id}/edit"} {
+	for _, p := range []string{"/new", "/map", "/maps", "/stats", "/waypoints", "/places", "/place", "/settings", "/login", "/h/{id}", "/h/{id}/edit"} {
 		mux.HandleFunc("GET "+p, s.handleIndex)
 	}
 	return s.headers(s.csrf(s.auth.middleware(mux)))
@@ -644,7 +650,7 @@ func (s *server) loadAssets() error {
 		"start_url":        "/",
 		"scope":            "/",
 		"display":          "standalone",
-		"orientation":      "portrait",
+		"orientation":      "any",
 		"background_color": "#EFE7D4",
 		"theme_color":      "#1F3D2C",
 		"icons": []map[string]string{
@@ -652,7 +658,10 @@ func (s *server) loadAssets() error {
 			{"src": prefix + "/assets/icons/android-chrome-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
 			{"src": prefix + "/assets/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
 		},
-		"shortcuts": []map[string]string{{"name": "Log a hunt", "url": "/new"}},
+		"shortcuts": []map[string]string{
+			{"name": "Log a hunt", "url": "/new"},
+			{"name": "Property map", "url": "/map"},
+		},
 	}, "", "  ")
 	return nil
 }
@@ -667,8 +676,8 @@ func noPrecache(p string) bool {
 		"assets/logos/mark-pine.png", "assets/logos/mark-linen.png":
 		return true
 	}
-	if p == "vendor/exifr-lite.umd.js" {
-		return false // photo date/GPS prefill must work with no signal
+	if p == "vendor/exifr-lite.umd.js" || p == "vendor/leaflet/leaflet.js" || p == "vendor/leaflet/leaflet.css" {
+		return false // photo EXIF prefill and cached offline property maps must work with no signal
 	}
 	return strings.HasPrefix(p, "vendor/") || strings.HasPrefix(p, "assets/social/")
 }

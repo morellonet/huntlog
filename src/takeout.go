@@ -53,6 +53,7 @@ type takeoutDataset struct {
 	HourlyByHunt   map[int64]string
 	PhotosByHunt   map[int64][]takeoutPhotoRow
 	Waypoints      []Waypoint
+	MapFeatures    []MapFeature
 	StandWinds     []takeoutStandWind
 }
 
@@ -274,6 +275,12 @@ func loadTakeoutData(ctx context.Context, db *sql.DB, r *http.Request, dataDir s
 		return nil, err
 	}
 	ds.Waypoints = wps
+
+	mfs, err := listMapFeatures(ctx, tx, "")
+	if err != nil {
+		return nil, err
+	}
+	ds.MapFeatures = mfs
 
 	swRows, err := tx.QueryContext(ctx, "SELECT name_key, name, winds, updated_by, updated_at FROM stand_winds ORDER BY lower(name)")
 	if err != nil {
@@ -1160,6 +1167,12 @@ func (s *server) writeTakeoutArchive(zr *zipRecorder, ds *takeoutDataset, p *Pri
 	if err := zr.writeJSON("metadata/waypoints.geojson", buildWaypointsGeoJSON(places, ds.Waypoints)); err != nil {
 		return err
 	}
+	if err := zr.writeJSON("metadata/map_features.json", ds.MapFeatures); err != nil {
+		return err
+	}
+	if err := zr.writeJSON("metadata/map_features.geojson", buildMapFeaturesGeoJSON(ds.MapFeatures)); err != nil {
+		return err
+	}
 	if err := zr.writeJSON("metadata/stand_winds.json", ds.StandWinds); err != nil {
 		return err
 	}
@@ -1674,6 +1687,35 @@ func buildWaypointsGeoJSON(places []takeoutPlaceMeta, wps []Waypoint) geoFeature
 				"icon":           p.Icon,
 				"huntsCount":     p.HuntsCount,
 				"harvestsCount":  p.HarvestsCount,
+			},
+		})
+	}
+	return fc
+}
+
+func buildMapFeaturesGeoJSON(features []MapFeature) geoFeatureCollection {
+	fc := geoFeatureCollection{Type: "FeatureCollection", Features: []geoFeature{}}
+	for _, f := range features {
+		var geom map[string]any
+		if err := json.Unmarshal(f.Geometry, &geom); err != nil {
+			continue
+		}
+		fc.Features = append(fc.Features, geoFeature{
+			Type:     "Feature",
+			Geometry: geom,
+			Properties: map[string]any{
+				"id":          f.ID,
+				"kind":        f.Kind,
+				"name":        f.Name,
+				"notes":       f.Notes,
+				"folder":      f.Folder,
+				"color":       f.Color,
+				"lineStyle":   f.LineStyle,
+				"lineWeight":  f.LineWeight,
+				"fillOpacity": f.FillOpacity,
+				"visible":     f.Visible,
+				"lengthM":     f.LengthM,
+				"areaSqM":     f.AreaSqM,
 			},
 		})
 	}

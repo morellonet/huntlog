@@ -6,6 +6,13 @@ const STATIC = '__STATIC__';
 const SHELL = 'hl-shell-' + VERSION;
 const DATA = 'hl-data';
 const PHOTOS = 'hl-photos';
+const TILES = 'hl-tiles';
+const TILE_HOSTS = new Set([
+  'server.arcgisonline.com',
+  'a.tile.opentopomap.org',
+  'b.tile.opentopomap.org',
+  'c.tile.opentopomap.org',
+]);
 
 // The offline outbox (shared with the page). Chrome on Android fires 'sync'
 // when signal returns, even with the app closed; iOS has no background sync,
@@ -101,10 +108,63 @@ async function cacheFirst(req, cacheName) {
   return res;
 }
 
+self.addEventListener('message', (e) => {
+  const msg = e.data;
+  if (!msg || typeof msg !== 'object') return;
+  const reply = async (payload) => {
+    for (const c of await self.clients.matchAll({ type: 'window' })) c.postMessage(payload);
+  };
+  if (msg.type === 'clear-tiles') {
+    e.waitUntil(caches.delete(TILES).then(() => reply({ type: 'clear-tiles-done' })));
+    return;
+  }
+  if (msg.type === 'cache-tiles' && Array.isArray(msg.urls)) {
+    const urls = msg.urls.filter((u) => {
+      try { return TILE_HOSTS.has(new URL(u).hostname); } catch { return false; }
+    }).slice(0, 800);
+    e.waitUntil((async () => {
+      const cache = await caches.open(TILES);
+      let done = 0, ok = 0, failed = 0;
+      const total = urls.length;
+      const batch = 6;
+      for (let i = 0; i < total; i += batch) {
+        const chunk = urls.slice(i, i + batch);
+        await Promise.all(chunk.map(async (u) => {
+          try {
+            const req = new Request(u, { mode: 'no-cors' });
+            const res = await fetch(req);
+            if (res && (res.ok || res.type === 'opaque')) {
+              await cache.put(u, res);
+              ok++;
+            } else {
+              failed++;
+            }
+          } catch {
+            failed++;
+          } finally {
+            done++;
+          }
+        }));
+        await reply({ type: 'cache-tiles-progress', done, total, ok, failed });
+      }
+      await reply({ type: 'cache-tiles-done', ok, failed, total });
+    })());
+  }
+});
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  if (TILE_HOSTS.has(url.hostname)) {
+    e.respondWith((async () => {
+      const cache = await caches.open(TILES);
+      const hit = await cache.match(req.url, { ignoreVary: true });
+      if (hit) return hit;
+      return fetch(req);
+    })());
+    return;
+  }
   if (url.origin !== location.origin) return;
   if (url.pathname.startsWith('/api/export/') || url.pathname.startsWith('/api/admin/')) return;
 
@@ -133,7 +193,8 @@ self.addEventListener('fetch', (e) => {
     }));
     return;
   }
-  if (url.pathname === '/api/hunts' || url.pathname === '/api/me' || url.pathname === '/api/suggest') {
+  if (url.pathname === '/api/hunts' || url.pathname === '/api/me' || url.pathname === '/api/suggest'
+      || url.pathname === '/api/waypoints' || url.pathname === '/api/map-features' || url.pathname === '/api/today') {
     e.respondWith(staleWhileRevalidate(e, req));
   } else if (url.pathname.startsWith('/api/hunts/')) {
     e.respondWith(staleWhileRevalidate(e, req, 12000));

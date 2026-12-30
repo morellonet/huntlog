@@ -1,11 +1,12 @@
-// Admin Settings: manage users (backed by users.txt) and inspect/download the audit log.
+// Admin Settings: manage users (backed by users.txt), map data (waypoints, trails, borders), and audit log.
 import { api } from './api.js';
+import { createMapSettingsController } from './settings-map.js';
 import { html, $, $$, toast, icon, num } from './util.js';
 
 const ROLES = [
-  { key: 'admin', label: 'Admin', desc: 'Full read/write access plus user management and audit logs.' },
-  { key: 'writer', label: 'Writer', desc: 'Read and write hunts, photos, and waypoints. No user management.' },
-  { key: 'reader', label: 'Reader', desc: 'Read-only access to logs, stats, places, and exports.' },
+  { key: 'admin', label: 'Admin', desc: 'Full read/write access plus user management, map data (waypoints, trails, borders), and audit logs.' },
+  { key: 'writer', label: 'Writer', desc: 'Read and write hunts and photos. No user or map data management.' },
+  { key: 'reader', label: 'Reader', desc: 'Read-only access to logs, maps, stats, places, and exports.' },
 ];
 
 const ROLE_LABELS = { admin: 'Admin', writer: 'Writer', reader: 'Reader' };
@@ -16,7 +17,7 @@ const AUDIT_CATEGORIES = [
   { key: 'auth', label: 'Authentication' },
   { key: 'hunt', label: 'Hunts' },
   { key: 'photo', label: 'Photos' },
-  { key: 'waypoint', label: 'Waypoints' },
+  { key: 'waypoint', label: 'Map & waypoints' },
   { key: 'audit', label: 'Audit' },
 ];
 
@@ -80,7 +81,8 @@ export async function render(main, { app }) {
   main.innerHTML = '<p class="loading">Loading settings…</p>';
 
   const q = new URLSearchParams(location.search);
-  let tab = q.get('tab') === 'audit' ? 'audit' : 'users';
+  const rawTab = q.get('tab');
+  let tab = rawTab === 'audit' ? 'audit' : rawTab === 'map' ? 'map' : 'users';
   let usersData = null;
   let editing = null; // null = closed, 'new' = add user, or user object = editing existing
   let formErr = '';
@@ -92,6 +94,12 @@ export async function render(main, { app }) {
   let auditErr = '';
   let auditOffset = 0;
   const auditLimit = 100;
+
+  const mapCtrl = createMapSettingsController({
+    app,
+    onChange: () => { auditData = null; draw(); },
+    getHost: () => main,
+  });
 
   async function loadUsers() {
     usersData = await api.get('/api/admin/users');
@@ -124,14 +132,18 @@ export async function render(main, { app }) {
 
   await loadUsers();
   if (tab === 'audit') await loadAudit(false);
+  if (tab === 'map') await mapCtrl.load();
 
   function setTab(next) {
     tab = next;
-    const qs = tab === 'audit' ? '?tab=audit' : '';
+    const qs = tab === 'users' ? '' : `?tab=${tab}`;
     app.setQuery(qs);
     if (tab === 'audit' && !auditData && !auditLoading) {
       draw();
       loadAudit(false).then(draw);
+    } else if (tab === 'map' && !mapCtrl.loaded && !mapCtrl.loading) {
+      draw();
+      mapCtrl.load().then(draw);
     } else {
       draw();
     }
@@ -425,17 +437,20 @@ export async function render(main, { app }) {
       <h1>Settings</h1>
       <div class="set-tabs" role="tablist" aria-label="Settings sections">
         <button type="button" class="chip" id="tab-users" role="tab" aria-selected="${tab === 'users' ? 'true' : 'false'}" aria-controls="panel-users">Users</button>
+        <button type="button" class="chip" id="tab-map" role="tab" aria-selected="${tab === 'map' ? 'true' : 'false'}" aria-controls="panel-map">Map Data</button>
         <button type="button" class="chip" id="tab-audit" role="tab" aria-selected="${tab === 'audit' ? 'true' : 'false'}" aria-controls="panel-audit">Audit log</button>
       </div>
-      ${tab === 'users'
-        ? html`${renderUsersTab()}<div id="panel-audit" role="tabpanel" aria-labelledby="tab-audit" hidden></div>`
-        : html`<div id="panel-users" role="tabpanel" aria-labelledby="tab-users" hidden></div>${renderAuditTab()}`}
+      ${tab === 'users' ? renderUsersTab() : html`<div id="panel-users" role="tabpanel" aria-labelledby="tab-users" hidden></div>`}
+      ${tab === 'map' ? mapCtrl.render() : html`<div id="panel-map" role="tabpanel" aria-labelledby="tab-map" hidden></div>`}
+      ${tab === 'audit' ? renderAuditTab() : html`<div id="panel-audit" role="tabpanel" aria-labelledby="tab-audit" hidden></div>`}
     </div>`.s;
 
     $('#tab-users', main).onclick = () => setTab('users');
+    $('#tab-map', main).onclick = () => setTab('map');
     $('#tab-audit', main).onclick = () => setTab('audit');
 
     if (tab === 'users') bindUsersEvents();
+    else if (tab === 'map') mapCtrl.bindEvents();
     else bindAuditEvents();
   }
 

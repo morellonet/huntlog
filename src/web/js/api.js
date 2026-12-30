@@ -30,7 +30,7 @@ async function call(method, url, body) {
 export function dropCachedData() {
   if (!('caches' in window)) return;
   caches.open('hl-data').then((c) => c.keys().then((ks) => Promise.all(ks
-    .filter((k) => /\/api\/(hunts|suggest|waypoints)/.test(new URL(k.url).pathname)).map((k) => c.delete(k))))).catch(() => {});
+    .filter((k) => /\/api\/(hunts|suggest|waypoints|map-features)/.test(new URL(k.url).pathname)).map((k) => c.delete(k))))).catch(() => {});
 }
 
 export const api = {

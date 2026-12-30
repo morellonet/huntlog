@@ -11,9 +11,10 @@ const mayLeave = () => !(isDirty && isDirty()) || confirm('Discard the changes y
 
 const routes = [
   { re: /^\/$/, view: () => import('./list.js'), nav: 'log' },
+  { re: /^\/maps?$/, view: () => import('./maps.js'), nav: 'maps', member: true, fullMap: true },
+  { re: /^\/waypoints$/, redirect: '/map', member: true },
   { re: /^\/stats$/, view: () => import('./stats.js'), nav: 'stats' },
-  { re: /^\/waypoints$/, view: () => import('./waypoints.js'), nav: 'waypoints', member: true },
-  { re: /^\/places?$/, view: () => import('./places.js'), nav: 'waypoints', member: true },
+  { re: /^\/places?$/, view: () => import('./places.js'), nav: 'maps', member: true },
   { re: /^\/settings$/, view: () => import('./settings.js'), nav: 'settings', member: true, admin: true },
   { re: /^\/new$/, view: () => import('./form.js'), write: true },
   { re: /^\/h\/(\d+)$/, view: () => import('./detail.js'), nav: 'log' },
@@ -49,7 +50,7 @@ export const app = {
     const u = store.me && store.me.user;
     if (!u || u.anonymous) return;
     // /api/me too: without it the app can't start offline.
-    setTimeout(() => ['/api/me', '/api/hunts', '/api/suggest'].forEach((p) => fetch(p, { credentials: 'same-origin' }).catch(() => {})), 3000);
+    setTimeout(() => ['/api/me', '/api/hunts', '/api/suggest', '/api/waypoints', '/api/map-features', '/api/today'].forEach((p) => fetch(p, { credentials: 'same-origin' }).catch(() => {})), 3000);
   },
 };
 
@@ -66,7 +67,7 @@ function renderAccount() {
       const warn = waiting ? `\n\n${waiting} saved ${waiting === 1 ? 'entry is' : 'entries are'} still waiting to upload; ${waiting === 1 ? 'it' : 'they'} will upload after you log in again.` : '';
       if (!confirm(`Log out ${u.name}?${warn}`)) return;
       await api.post('/auth/logout').catch(() => {});
-      try { localStorage.removeItem('hl-recent-q'); } catch { /* ignore */ }
+      try { localStorage.removeItem('hl-recent-q'); localStorage.removeItem('hl-recent-map'); } catch { /* ignore */ }
       if ('caches' in window) await caches.delete('hl-data');
       store.invalidate();
       await app.refreshMe();
@@ -80,11 +81,11 @@ function renderAccount() {
   note.innerHTML = note.hidden ? '' : html`<div class="gn">${icon('camera', 'icon gn-ic')}
     <p>Log in to see photos, measurements, and detailed locations</p>
     <a class="btn small" href="/login?next=${encodeURIComponent(location.pathname + location.search)}" data-link>Log in</a></div>`.s;
-  const wl = document.querySelector('.topnav a[data-nav="waypoints"]');
-  if (wl) wl.hidden = !(u && !u.anonymous); // waypoints are locations: logged-in users only
+  const ml = document.querySelector('.topnav a[data-nav="maps"]');
+  if (ml) ml.hidden = !(u && !u.anonymous); // property maps are locations: logged-in users only
   const sl = document.querySelector('.topnav a[data-nav="settings"]');
   if (sl) sl.hidden = !(me && me.canAdmin);
-  document.getElementById('fab').hidden = !(me && me.canWrite) || /^\/(new|login|waypoints|settings)$|\/edit$/.test(location.pathname);
+  document.getElementById('fab').hidden = !(me && me.canWrite) || /^\/(new|login|maps?|waypoints|settings)$|\/edit$/.test(location.pathname);
 }
 
 async function render() {
@@ -94,14 +95,21 @@ async function render() {
   if (cleanup) { try { cleanup(); } catch { /* ignore */ } cleanup = null; }
   window.scrollTo(0, 0);
   if (!route) {
+    document.body.classList.remove('is-map-page');
     main.innerHTML = html`<div class="empty"><h1>Not found</h1><p><a href="/" data-link>Back to the log</a></p></div>`.s;
     return;
   }
   const me = store.me;
   if ((!route.open && !(me && me.user)) || (route.member && me.user.anonymous)) {
+    document.body.classList.remove('is-map-page');
     history.replaceState(null, '', '/login?next=' + encodeURIComponent(path + location.search));
     return render();
   }
+  if (route.redirect) {
+    history.replaceState(null, '', route.redirect + location.search);
+    return render();
+  }
+  document.body.classList.toggle('is-map-page', !!route.fullMap);
   if (route.admin && !(me && me.canAdmin)) {
     main.innerHTML = html`<div class="empty"><h1>Admin access required</h1><p>Only administrators can manage users and view the audit log.</p><p><a href="/" data-link>Back to the log</a></p></div>`.s;
     renderAccount();

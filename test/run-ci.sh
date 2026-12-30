@@ -82,7 +82,7 @@ const fs = require("fs");
   const login = await fetch("http://127.0.0.1:9191/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Origin": "http://127.0.0.1:9292" },
-    body: JSON.stringify({ name: "testrw", password: "rw-pass-123" })
+    body: JSON.stringify({ name: "testadmin", password: "admin-pass-123" })
   });
   if (!login.ok) throw new Error("login failed: " + login.status);
   const cookie = login.headers.get("set-cookie").split(";")[0];
@@ -110,7 +110,8 @@ docker exec "$PW_NAME" node autocomplete.mjs http://127.0.0.1:9191 testrw:rw-pas
 docker exec "$PW_NAME" node dragdrop.mjs
 docker exec "$PW_NAME" node blocked-storage.mjs
 docker exec "$PW_NAME" node admin.mjs http://127.0.0.1:9191 testadmin:admin-pass-123 testrw:rw-pass-123 testro:ro-pass-123
-docker exec "$PW_NAME" node a11y.mjs http://127.0.0.1:9191 /,/stats,/new testrw:rw-pass-123
+docker exec "$PW_NAME" node maps.mjs http://127.0.0.1:9191 testadmin:admin-pass-123 testrw:rw-pass-123
+docker exec "$PW_NAME" node a11y.mjs http://127.0.0.1:9191 /,/map,/stats,/new testrw:rw-pass-123
 docker exec "$PW_NAME" node a11y.mjs http://127.0.0.1:9191 /settings testadmin:admin-pass-123
 docker exec "$PW_NAME" node offline.mjs chromium airplane,nobars,liefi,drop,edit,obedit,firstrun
 

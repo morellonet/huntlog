@@ -147,6 +147,15 @@ export async function render(main, { params, app }) {
     noHarvest: false, endedAt: '', ...kindFields({}),
   };
   if (existing || saved) [...Object.keys(st), 'location'].forEach((k) => touched.add(k)); // never overwrite saved values
+  if (!existing && !saved) {
+    const qp = new URLSearchParams(location.search);
+    const qStand = (qp.get('stand') || '').trim();
+    const qLat = qp.get('lat'), qLon = qp.get('lon');
+    if (qStand) { st.stand = qStand; touched.add('stand'); }
+    if (qLat !== null && qLon !== null && !isNaN(+qLat) && !isNaN(+qLon)) {
+      st.lat = +qLat; st.lon = +qLon; st.locationSource = 'map'; touched.add('location');
+    }
+  }
 
   function prefillKind() {
     const r = (sugg.recent || {})[st.kind] || {};
